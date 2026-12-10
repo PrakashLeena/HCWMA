@@ -158,6 +158,12 @@ class CloudSettings(BaseModel):
     # the chat (with the reason) and the local model is never loaded for it. On: the local
     # model answers instead, with a note.
     fallback_to_local: bool = False
+    # Owner option (2026-12-11, default off): when free RAM is below the limit, a call that
+    # would run on the local model runs on the cloud model instead of being refused. Needs a
+    # saved profile with a model and its own click on the data warning (any mode, also Local
+    # only: that click is what lets those calls leave the PC).
+    low_ram_use_cloud: bool = False
+    low_ram_accepted_at: str | None = None
     # When the owner clicked "I understand" on the data warning (ISO time), else None.
     warning_accepted_at: str | None = None
 
@@ -219,6 +225,11 @@ class CloudSettings(BaseModel):
         """Cloud mode in effect: nothing may start Ollama or load Qwen ahead of a call
         (no auto-start, warm-up or reload). Only a fallback the owner turned on may load it."""
         return self.mode == "cloud" and bool(self.model) and self.warning_accepted_at is not None
+
+    @property
+    def low_ram_cloud_ready(self) -> bool:
+        """ "When RAM is low, use the cloud model" is on, accepted and has a model to use."""
+        return self.low_ram_use_cloud and self.low_ram_accepted_at is not None and bool(self.model)
 
     def target_for(self, agent: str | None) -> Target:
         """Where a model call for `agent` runs. Unknown or missing agent -> the safe side."""

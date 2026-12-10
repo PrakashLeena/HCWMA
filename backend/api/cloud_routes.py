@@ -51,6 +51,9 @@ class CloudChange(BaseModel):
     request_timeout_s: float = Field(default=90.0, gt=0, le=600)
     fallback_to_local: bool = False
     accept_warning: bool = False
+    # 2026-12-11 "When RAM is low, use the cloud model" (default off) and its own warning click.
+    low_ram_use_cloud: bool = False
+    accept_low_ram_warning: bool = False
 
 
 class ProfileChange(BaseModel):
@@ -172,10 +175,27 @@ def add_cloud_routes(
             accepted = datetime.now(timezone.utc).isoformat(timespec="seconds")
         if body.mode != "local" and not old.model.strip():
             raise HTTPException(status_code=422, detail="pick a provider profile and a model first")
+        low_ram_accepted = old.low_ram_accepted_at
+        if not body.low_ram_use_cloud:
+            low_ram_accepted = None  # turning it on again shows the warning again
+        else:
+            if not old.model.strip():
+                raise HTTPException(
+                    status_code=422, detail="pick a provider profile and a model first"
+                )
+            if low_ram_accepted is None:
+                if not body.accept_low_ram_warning:
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail="using the cloud model when RAM is low needs your click on the "
+                        "data warning",
+                    )
+                low_ram_accepted = datetime.now(timezone.utc).isoformat(timespec="seconds")
         data = {
             **old.model_dump(),
-            **body.model_dump(exclude={"accept_warning"}),
+            **body.model_dump(exclude={"accept_warning", "accept_low_ram_warning"}),
             "warning_accepted_at": accepted,
+            "low_ram_accepted_at": low_ram_accepted,
         }
         try:
             new = CloudSettings.model_validate(data)

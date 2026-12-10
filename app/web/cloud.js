@@ -9,6 +9,7 @@ const TOKEN_KEY = "hcwma-token";
 const el = (id) => document.getElementById(id);
 let state = null;
 let accepted = false;
+let lowRamAccepted = false;
 
 function token() {
   try { return sessionStorage.getItem(TOKEN_KEY) || ""; } catch { return ""; }
@@ -113,6 +114,8 @@ function render() {
   renderProfiles();
   el("budget").value = s.monthly_budget_usd;
   el("fallback").checked = !!s.fallback_to_local;
+  el("low-ram").checked = !!s.low_ram_use_cloud;
+  el("lowram-warning").hidden = true;
   el("timeout").value = s.request_timeout_s;
   const u = state.usage;
   const budget = state.budget_unlimited
@@ -233,7 +236,17 @@ function needsWarning() {
     (state.settings.mode === "local" || !state.settings.warning_accepted_at);
 }
 
+function needsLowRamWarning() {
+  return el("low-ram").checked && !state.settings.low_ram_accepted_at;
+}
+
 async function save() {
+  if (needsLowRamWarning() && !lowRamAccepted) {
+    el("lowram-warning").hidden = false;
+    el("lowram-warning").scrollIntoView({ behavior: "smooth" });
+    say("Read the warning and click to use the cloud model when RAM is low.");
+    return;
+  }
   if (needsWarning() && !accepted) {
     el("warning").hidden = false;
     el("warning").scrollIntoView({ behavior: "smooth" });
@@ -248,6 +261,8 @@ async function save() {
       request_timeout_s: Number(el("timeout").value || 90),
       fallback_to_local: el("fallback").checked,
       accept_warning: accepted,
+      low_ram_use_cloud: el("low-ram").checked,
+      accept_low_ram_warning: lowRamAccepted,
     });
     render();
     say(state.settings.mode === "cloud"
@@ -258,8 +273,21 @@ async function save() {
     say(e.message);
   } finally {
     accepted = false;
+    lowRamAccepted = false;
   }
 }
+
+el("accept-lowram").addEventListener("click", () => { lowRamAccepted = true; save(); });
+el("cancel-lowram").addEventListener("click", () => {
+  lowRamAccepted = false;
+  el("low-ram").checked = false;
+  el("lowram-warning").hidden = true;
+  say("Nothing was changed.");
+});
+el("low-ram").addEventListener("change", () => {
+  lowRamAccepted = false;
+  el("lowram-warning").hidden = !needsLowRamWarning();
+});
 
 el("save").addEventListener("click", save);
 el("accept").addEventListener("click", () => { accepted = true; save(); });

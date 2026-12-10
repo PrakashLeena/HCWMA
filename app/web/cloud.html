@@ -89,6 +89,19 @@
       <input id="timeout" type="number" min="5" max="600" step="5">
     </div>
 
+    <h2>When RAM is low</h2>
+    <label class="toggle"><input id="low-ram" type="checkbox"> When RAM is low, use the cloud model</label>
+    <p class="muted">Off (default): a request that needs the local model while free RAM is below the
+      limit is refused and kept, and the chat offers a Retry button. On: those calls run on the
+      cloud model above instead, in any mode (also Local only), so what a local agent would have
+      read leaves this PC for them. Needs a saved provider and model.</p>
+    <section id="lowram-warning" class="banner warn" hidden>
+      <p>Turning this on sends the same data as the warning above for every call that runs while
+        RAM is low, including the recent turns of your open conversation.</p>
+      <button id="accept-lowram" type="button">I understand, use the cloud model when RAM is low</button>
+      <button id="cancel-lowram" type="button" class="quiet">Leave it off</button>
+    </section>
+
     <h2>Budget</h2>
     <div class="grid">
       <label for="budget">Monthly budget (US$)</label>

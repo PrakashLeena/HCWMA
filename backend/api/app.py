@@ -87,6 +87,10 @@ class ChatHandler(Protocol):
 
 HandlerFactory = Callable[[], AbstractAsyncContextManager[ChatHandler]]
 
+# A refused or failed chat request can be sent again as it is (2026-12-11): the page shows a
+# Retry button when it sees this header and keeps the owner's text.
+RETRY = {"X-HCWMA-Retry": "1"}
+
 _SECURITY_HEADERS = {
     "Content-Security-Policy": (
         "default-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
@@ -149,6 +153,10 @@ def create_app(
     def ensure_local() -> None:
         """Start Ollama only when a call really runs on the local model (Hybrid local agent,
         or a fallback the owner allowed). Never ahead of time in Cloud mode."""
+        if reliability is not None:
+            refused = reliability.local_refusal()
+            if refused is not None:
+                raise LocalUnavailable(refused)
         if ollama is None:
             return
         started = ollama.ensure_running()
@@ -163,8 +171,10 @@ def create_app(
                 target=unload_local or _unload_local_model, name="hcwma-unload", daemon=True
             ).start()
 
-    if ollama is not None:
+    if ollama is not None or reliability is not None:
         dispatcher().local_ready = ensure_local
+    if reliability is not None:
+        dispatcher().low_ram = reliability.low_ram
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -236,14 +246,18 @@ def create_app(
             # paused, RAM or disk is low, or on battery when the owner asked for that.
             refused = reliability.refusal()
             if refused is not None:
-                raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=refused)
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=refused, headers=RETRY
+                )
         if ollama is not None and mode() == "local":
             # Ollama down: start it (once, under a lock) and wait up to 60 s, then go on.
             # Hybrid / Cloud: started lazily by the first call that runs locally.
             started = await run_in_threadpool(ollama.ensure_running)
             if not started.ok:
                 raise HTTPException(
-                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=started.message()
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail=started.message(),
+                    headers=RETRY,
                 )
         try:
             check_free()  # a sandbox tool test holds the model (build step 13)
@@ -251,18 +265,22 @@ def create_app(
                 reply = await http.app.state.handler.handle(conversation)
         except ModelBusy:
             raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=BUSY_MESSAGE
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=BUSY_MESSAGE, headers=RETRY
             ) from None
         except CloudUnavailable as exc:
             # Cloud call failed, fallback off: say why in the chat (no key, no prompt text).
-            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from None
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc), headers=RETRY
+            ) from None
         except LocalUnavailable as exc:
             raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc), headers=RETRY
             ) from None
         except ModelPaused:
             raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=PAUSED_MESSAGE
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=PAUSED_MESSAGE,
+                headers=RETRY,
             ) from None
         except Exception as exc:
             # Log the error type only: no message content and no runtime internals.
@@ -270,6 +288,7 @@ def create_app(
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="the local model is not available; check that Ollama is running",
+                headers=RETRY,
             ) from None
         summarize = getattr(http.app.state.handler, "summarize", None)
         if summarize is not None and request.session_id:

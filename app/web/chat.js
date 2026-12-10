@@ -160,6 +160,19 @@ function modelLabel(models) {
     .join(" + ") + " · ";
 }
 
+function addRetry(messageEl, text, voice) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "retry";
+  button.textContent = "Retry";
+  button.addEventListener("click", () => {
+    if (sendButton.disabled) return;
+    messageEl.remove();
+    send(text, voice, true);
+  });
+  messageEl.appendChild(button);
+}
+
 function addMessage(kind, text, meta) {
   const div = document.createElement("div");
   div.className = "msg " + kind;
@@ -189,9 +202,9 @@ async function checkHealth() {
 
 // `voice` is set for a push-to-talk request ({language, meta}). The transcript is sent exactly
 // like typed text; only the reply is also spoken.
-async function send(text, voice) {
+async function send(text, voice, isRetry) {
   history.push({ role: "user", content: text });
-  addMessage(voice ? "user voice" : "user", text, voice ? voice.meta : undefined);
+  if (!isRetry) addMessage(voice ? "user voice" : "user", text, voice ? voice.meta : undefined);
   const pending = addMessage("assistant pending", "HCWMA is working…");
   sendButton.disabled = true;
   // While this request waits, ask whether HCWMA is starting Ollama, and say so.
@@ -226,7 +239,10 @@ async function send(text, voice) {
         const body = await response.json();
         if (typeof body.detail === "string") detail = body.detail;
       } catch { /* keep the generic message */ }
-      addMessage("error", detail);
+      const failed = addMessage("error", detail);
+      // 2026-12-11: a refused request (low RAM, busy, paused, cloud error) is kept: Retry sends
+      // the same text again, as if just typed.
+      if (response.headers.get("X-HCWMA-Retry")) addRetry(failed, text, voice);
       return;
     }
     const body = await response.json();

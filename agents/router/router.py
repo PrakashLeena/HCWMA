@@ -22,8 +22,14 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from agents.router.classifier import Classifier, RouteStep, RoutingDecision
-from agents.router.fast_path import fast_route, live_fact_route
-from agents.runtime.agent_runtime import OWNER_DENIED, UNGROUNDED, AgentRuntime
+from agents.router.fast_path import (
+    NOTHING_PENDING,
+    fast_route,
+    is_bare_confirmation,
+    live_fact_route,
+    unsupported_route,
+)
+from agents.runtime.agent_runtime import OUT_OF_SCOPE, OWNER_DENIED, UNGROUNDED, AgentRuntime
 from agents.runtime.stop import INTERRUPTED, STOPPED_BY_OWNER, StopControl
 from agents.runtime.task_envelope import (
     TaskContext,
@@ -172,26 +178,46 @@ class Router:
 
     def _answer_to_clarification(self, conversation: list[Message]) -> tuple[_Pending, str] | None:
         """If the owner's last message answers the clarification we just asked, the pending
-        question and the answer. A clear new request is never taken for an answer."""
-        if len(conversation) < 3:
+        question and the answer. A clear new request is never taken for an answer.
+
+        The question stays pending here (2026-12-11): it is removed only after the answer was
+        handled (`_handle`), so a refusal in between (low RAM, busy, a cloud error) loses
+        nothing and the owner's next "yes" still continues the original request."""
+        if len(conversation) < 2:
             return None
         asked, answer = conversation[-2], conversation[-1]
         if asked.role != "assistant":
             return None
-        pending = self._pending.pop(asked.content.strip(), None)
+        pending = self._pending.get(asked.content.strip())
         if pending is None:
             return None
         text = answer.content.strip()
         if not text or len(text.split()) > MAX_ANSWER_WORDS:
             return None
         if fast_route(self._runtime.registry, text) is not None:
+            self._pending.pop(asked.content.strip(), None)
             return None  # a clear request of its own (the question stays unanswered)
         return pending, text
 
     async def _handle(self, task_id: str, conversation: list[Message]) -> RouterReply:
+        key = conversation[-2].content.strip() if len(conversation) >= 2 else ""
+        waiting = self._pending.get(key)
+        reply = await self._handle_request(task_id, conversation)
+        # Reached only when the request was handled (no refusal or error in between): the
+        # question it answered is no longer pending (unless the same question was asked again).
+        if waiting is not None and self._pending.get(key) is waiting:
+            del self._pending[key]
+        return reply
+
+    async def _handle_request(self, task_id: str, conversation: list[Message]) -> RouterReply:
         user_message = conversation[-1].content
         decision: RoutingDecision | None = None
         followup = self._answer_to_clarification(conversation)
+        if followup is None and is_bare_confirmation(user_message):
+            # "yes" with nothing waiting for it: ask, never route it (2026-12-11).
+            return RouterReply(
+                task_id=task_id, action="answer", reply=NOTHING_PENDING, status="done"
+            )
         if followup is not None:
             pending, answer = followup
             user_message = f"{pending.original} {answer}"  # both are the owner's own words
@@ -214,6 +240,9 @@ class Router:
                     f"The owner answered: {answer})"
                 )
                 conversation = [*conversation[:-3], Message(role="user", content=combined)]
+        if decision is None:
+            # A request no agent can do is answered at once (rules on the Router card).
+            decision = unsupported_route(self._runtime.registry, conversation[-1].content)
         if decision is None:
             # Very clear requests skip the model: rules from the agent cards (fast_path.py).
             decision = fast_route(self._runtime.registry, conversation[-1].content)
@@ -308,7 +337,7 @@ def _compose(envelopes: list[TaskEnvelope]) -> str:
             parts.append(result.summary)
         elif result.status == "needs_approval":
             parts.append(f"Nothing was changed, because it was not approved: {result.summary}")
-        elif result.stopped_by in (OWNER_DENIED, UNGROUNDED):
+        elif result.stopped_by in (OWNER_DENIED, UNGROUNDED, OUT_OF_SCOPE):
             parts.append(result.summary)  # already says plainly what happened
         else:
             parts.append(f"The {env.to_agent} agent could not finish: {result.summary}")

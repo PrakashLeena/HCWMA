@@ -21,3 +21,11 @@ limits: { max_steps: 1, timeout_s: 60 }
 live_facts:
   - '\b(weather|forecast|temperature\s+outside|news|headlines|stock|share\s+price|exchange\s+rate|bitcoin|score)\b'
   - '\b(ram|cpu|memory)\s+(usage|use|load)\b'
+
+# Requests no agent can do: answered at once, "HCWMA can't do that: <reason>" (2026-12-11:
+# "install this skill x.skill" cost a question, a refusal and a 4-call, 241 s wander).
+unsupported:
+  - pattern: '\b(install|add|import|load|set\s*up)\b.{0,160}\.skill\b|\b(install|add|import)\b.{0,30}\bskill\s+files?\b'
+    reason: "installing Claude .skill files is done in Claude, not in HCWMA; HCWMA has no tool that installs skills or any other software"
+  - pattern: '\b(install|uninstall|reinstall)\s+(?:(?:the|a|an|this|that|my|some|new)\s+)*(software|programs?|drivers?|applications?|windows\s+updates?|\.?exe|\.?msi|installer|setup\s+file)\b'
+    reason: "HCWMA cannot install or uninstall software or drivers; it can open apps that are already installed"

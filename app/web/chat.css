@@ -156,3 +156,6 @@ select {
 
 /* 2026-11-26: a cloud call fell back to the local model */
 .msg.note { align-self: center; font-size: 0.85em; font-style: italic; opacity: 0.8; background: transparent; }
+
+/* 2026-12-11: a refused request can be sent again */
+button.retry { margin-left: 10px; padding: 3px 10px; font-size: 13px; }
