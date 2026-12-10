@@ -290,6 +290,10 @@ def _openai_messages(messages: list[Message]) -> list[dict[str, Any]]:
                 out.append({"role": "user", "content": f"[tool result]\n{m.content}"})
             else:
                 out.append({"role": "tool", "tool_call_id": cid, "content": m.content})
+        elif m.images and m.role == "user":
+            parts: list[dict[str, Any]] = [{"type": "text", "text": m.content}]
+            parts += [{"type": "image_url", "image_url": {"url": u}} for u in m.images]
+            out.append({"role": "user", "content": parts})
         else:
             out.append({"role": m.role, "content": m.content})
     return out
@@ -405,7 +409,13 @@ def _anthropic_messages(messages: list[Message]) -> tuple[str, list[dict[str, An
             else:
                 add("user", [{"type": "tool_result", "tool_use_id": cid, "content": m.content}])
         else:
-            add("user", [{"type": "text", "text": m.content}])
+            blocks_u: list[dict[str, Any]] = [{"type": "text", "text": m.content}]
+            for uri in m.images or []:
+                head, _, data = uri.partition(",")
+                media = head.removeprefix("data:").split(";")[0] or "image/png"
+                source = {"type": "base64", "media_type": media, "data": data}
+                blocks_u.append({"type": "image", "source": source})
+            add("user", blocks_u)
     return "\n\n".join(system_parts), out
 
 
@@ -566,7 +576,12 @@ def _gemini_contents(messages: list[Message]) -> tuple[str, list[dict[str, Any]]
             name = m.tool_name or last_call or "tool"
             add("user", [{"functionResponse": {"name": name, "response": {"result": m.content}}}])
         else:
-            add("user", [{"text": m.content}])
+            gparts: list[dict[str, Any]] = [{"text": m.content}]
+            for uri in m.images or []:
+                head, _, data = uri.partition(",")
+                media = head.removeprefix("data:").split(";")[0] or "image/png"
+                gparts.append({"inlineData": {"mimeType": media, "data": data}})
+            add("user", gparts)
     return "\n\n".join(system_parts), out
 
 

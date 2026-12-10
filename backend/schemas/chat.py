@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -30,6 +31,22 @@ class ChatRequest(BaseModel):
     # last few stored turns as context and saves the new turn; `messages` then only needs the
     # new user message (anything before it is ignored). Without it: stateless, as before.
     conversation_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9-]{8,64}$")
+
+    # Part D: ids of files uploaded to this conversation (POST /conversations/{id}/uploads).
+    # The server adds one line per file (name, type, size, where the copy is) to the message.
+    attachments: list[str] = Field(
+        default_factory=list,
+        max_length=5,
+        json_schema_extra={"items": {"pattern": "^[0-9a-f]{12}$"}},
+    )
+
+    @model_validator(mode="after")
+    def _attachments_need_a_conversation(self) -> ChatRequest:
+        if self.attachments and self.conversation_id is None:
+            raise ValueError("attachments need a conversation_id")
+        if any(not re.fullmatch(r"[0-9a-f]{12}", a) for a in self.attachments):
+            raise ValueError("bad attachment id")
+        return self
 
     @model_validator(mode="after")
     def _last_turn_is_user(self) -> ChatRequest:

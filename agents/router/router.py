@@ -21,6 +21,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from agents.router.attachments import attachment_route
 from agents.router.classifier import Classifier, RouteStep, RoutingDecision
 from agents.router.fast_path import (
     NOTHING_PENDING,
@@ -265,6 +266,9 @@ class Router:
         if decision is None:
             # A request no agent can do is answered at once (rules on the Router card).
             decision = unsupported_route(self._runtime.registry, conversation[-1].content)
+        if decision is None:
+            # Attached files: the cards say which agent takes which kinds (attachments.py).
+            decision = attachment_route(self._runtime.registry, conversation[-1].content)
         if decision is None:
             # Very clear requests skip the model: rules from the agent cards (fast_path.py).
             decision = fast_route(self._runtime.registry, conversation[-1].content)

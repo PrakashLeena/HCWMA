@@ -85,6 +85,7 @@ class AuditRecord(BaseModel):
         "recovery",
         "reliability",
         "app_access",
+        "upload",
     ]
     task_id: str
     parent_task_id: str | None = None
@@ -253,6 +254,29 @@ class AuditLogger:
             agent=agent,
             tool=action,
             args=summarize_args(details or {}),
+            outcome=outcome,
+            reason=reason[:300],
+        )
+        self.write(record)
+        return record
+
+    def upload(
+        self,
+        *,
+        action: str,
+        outcome: str,
+        name: str = "",
+        kind: str = "",
+        size: int = 0,
+        reason: str = "",
+    ) -> AuditRecord:
+        """A file attached in the chat: the (cleaned) name, type and size. Never the content."""
+        record = AuditRecord(
+            event="upload",
+            task_id="-",
+            agent="system",
+            tool=action,
+            args={"name": name[:80], "kind": kind, "size": size},
             outcome=outcome,
             reason=reason[:300],
         )

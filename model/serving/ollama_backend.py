@@ -69,12 +69,15 @@ class OllamaBackend:
             options["temperature"] = temperature
         if seed is not None:
             options["seed"] = seed
+        model, keep_alive = self.config.ollama_model, self.config.keep_alive
+        if any(m.images for m in messages):
+            model, keep_alive = self._vision_model()
         payload: dict[str, Any] = {
-            "model": self.config.ollama_model,
+            "model": model,
             "messages": [_to_ollama(m) for m in messages],
             "stream": True,
             "think": self.config.think,
-            "keep_alive": self.config.keep_alive,
+            "keep_alive": keep_alive,
             "options": options,
         }
         if tools:
@@ -111,8 +114,18 @@ class OllamaBackend:
             load_s=final.get("load_duration", 0) / _NS,
             prompt_eval_s=final.get("prompt_eval_duration", 0) / _NS,
             eval_s=final.get("eval_duration", 0) / _NS,
-            model=self.config.ollama_model,
+            model=model,
         )
+
+    def _vision_model(self) -> tuple[str, str]:
+        """The vision model for a call with pictures: the text model is unloaded first (one
+        model in RAM at a time) and the vision model is unloaded right after the call."""
+        vision = self.config.vision_model
+        if not vision:
+            raise RuntimeError("no local vision model is set (vision_model in configs/model.yaml)")
+        if vision != self.config.ollama_model:
+            self.unload()
+        return vision, "0"
 
     def load(self) -> float:
         """Load the model into memory. Returns load time in seconds."""
@@ -150,6 +163,8 @@ def _to_ollama(message: Message) -> dict[str, Any]:
         ]
     if message.tool_name:
         out["tool_name"] = message.tool_name
+    if message.images:
+        out["images"] = [i.split(",", 1)[-1] for i in message.images]  # raw base64
     return out
 
 

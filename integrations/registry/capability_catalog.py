@@ -54,6 +54,7 @@ def default_catalog(include_generated: bool = True) -> CapabilityCatalog:
     from integrations.adapters.local_data.planner_tools import default_planner_tool_specs
     from integrations.adapters.local_data.tool_builder_tools import default_tool_builder_specs
     from integrations.adapters.official_api.gmail_tools import default_gmail_tool_specs
+    from integrations.adapters.pc.attachment_tools import default_attachment_tool_specs
     from integrations.adapters.pc.code_tools import default_code_tool_specs
     from integrations.adapters.pc.document_tools import default_document_tool_specs
     from integrations.adapters.pc.file_tools import default_file_tool_specs
@@ -71,6 +72,8 @@ def default_catalog(include_generated: bool = True) -> CapabilityCatalog:
     for spec in default_memory_tool_specs():  # step 10: the Librarian's memory tools
         catalog.register(spec)
     for spec in default_code_tool_specs():  # step 11: coding workspace tools (quarantined)
+        catalog.register(spec)
+    for spec in default_attachment_tool_specs():  # Part D: files attached in the chat (T1)
         catalog.register(spec)
     for spec in default_image_tool_specs():  # step 12: image editing (copies only)
         catalog.register(spec)

@@ -54,8 +54,13 @@
   </form>
 
   <form id="chat-form" class="panel" hidden>
+    <div id="attach-chips" class="chips" hidden></div>
+    <p id="attach-notice" class="attach-notice" hidden></p>
     <div class="row">
-      <textarea id="chat-input" rows="2" placeholder="Message HCWMA (Enter to send, Shift+Enter for a new line)" required></textarea>
+      <button id="attach" type="button" class="attach" title="Attach a file or picture (or drop or paste one here): images, PDF, Word, text, CSV, Excel, code. Up to 25 MB each, 5 files.">📎</button>
+      <input id="attach-input" type="file" hidden multiple
+             accept=".png,.jpg,.jpeg,.webp,.pdf,.docx,.txt,.md,.log,.csv,.xlsx,.py,.js,.ts,.tsx,.jsx,.java,.c,.h,.cpp,.hpp,.cs,.go,.rs,.rb,.php,.swift,.kt,.sql,.sh,.ps1,.bat,.cmd,.html,.css,.json,.yaml,.yml,.toml,.xml,.ini,.cfg,.r,.lua,.dart">
+      <textarea id="chat-input" rows="2" placeholder="Message HCWMA (Enter to send, Shift+Enter for a new line)"></textarea>
       <button id="send" type="submit">Send</button>
     </div>
     <div id="voice-row" class="row voice" hidden>
