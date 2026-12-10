@@ -41,9 +41,10 @@ Open items: [docs/BACKLOG.md](docs/BACKLOG.md)
 | Agent | Can do | Asks you first |
 |---|---|---|
 | File & System | find files and folders, recent files, Recycle Bin, disk usage | restore, move, delete (to the Recycle Bin) |
-| Documents & Study | read and summarize .txt/.md/.pdf/.docx, quizzes, flashcards, new Word files | — |
+| Documents & Study | read and summarize .txt/.md/.pdf/.docx and **attached** files (also CSV/Excel summaries, code), quizzes, flashcards, new Word files | — |
 | Coding / Debugging | write, run and fix Python inside `workspace/code/` | — |
-| Image Editing | resize, crop, convert, filter **copies** into `workspace/images/` | — |
+| Image Editing | resize, crop, convert, filter **copies** into `workspace/images/` (also an attached picture) | — |
+| Vision | describe a picture you attach, answer questions about it, read its text (local vision model on demand) | — |
 | Web/Research | read a public web page by its link | — |
 | App Automation | list open windows, read them | every click, typed text and key press |
 | Communication | Gmail search/read/draft; WhatsApp Desktop list/read | every send |
@@ -65,6 +66,14 @@ Open items: [docs/BACKLOG.md](docs/BACKLOG.md)
 - Everything listens on `127.0.0.1` only. Text from files, web pages and apps is treated as data,
   never as instructions.
 - The microphone is open only while you hold the key; audio is not saved.
+
+## New in v1.1
+
+- **Chat history**: sidebar with New chat, open, rename, delete, search, export; follow-ups remember the conversation.
+- **Attach files**: 📎, drag-and-drop or paste a screenshot (images, PDF, Word, text, CSV/Excel, code; 25 MB each, 5 per message). Everything is scanned on this PC.
+- **Fewer dead ends**: unsupported requests are answered at once; "yes" with nothing pending asks "Yes to what?"; refused requests have a Retry button; optional "use the cloud model when RAM is low".
+- **Real app**: Desktop and Start-menu shortcuts with an icon (no console window), one-click start, and an uninstaller that asks before touching your data.
+- Manual tests: [docs/TEST_CHECKLIST_v1.1.md](docs/TEST_CHECKLIST_v1.1.md).
 
 ## Known limits (v1.0)
 
