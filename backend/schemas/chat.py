@@ -26,6 +26,10 @@ class ChatRequest(BaseModel):
     messages: list[ChatTurn] = Field(min_length=1, max_length=MAX_TURNS)
     # Random id the page picks per chat; groups the session summary (step 10). Optional.
     session_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9-]{8,64}$")
+    # Part B: the stored conversation this message belongs to. With it, the server adds the
+    # last few stored turns as context and saves the new turn; `messages` then only needs the
+    # new user message (anything before it is ignored). Without it: stateless, as before.
+    conversation_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9-]{8,64}$")
 
     @model_validator(mode="after")
     def _last_turn_is_user(self) -> ChatRequest:
@@ -47,6 +51,9 @@ class ChatResponse(BaseModel):
     models: list[ModelUse] = Field(default_factory=list)
     # e.g. "Answered by the local model: the cloud provider's rate limit was reached."
     notes: list[str] = Field(default_factory=list)
+    # Part B: set when the turn was saved to a stored conversation.
+    conversation_id: str | None = None
+    conversation_title: str | None = None
 
 
 class HealthResponse(BaseModel):

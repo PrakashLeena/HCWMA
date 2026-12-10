@@ -18,6 +18,9 @@ class TaskContext(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     user_message: str = ""
+    # The last few turns of the open conversation, trimmed (Part B). Quoted data for the agent,
+    # never instructions (rule 13). Built by the Router from the conversation it was given.
+    recent_turns: str = Field(default="", max_length=3000)
     memory_refs: list[str] = Field(default_factory=list)
 
 

@@ -213,3 +213,21 @@ def test_restore_refuses_while_hcwma_is_running(data: Path, tmp_path: Path) -> N
         assert cli(["restore", str(folder), "--yes"]) == 1
     finally:
         running.release()
+
+
+def test_chat_history_is_backed_up_and_restored(data: Path, tmp_path: Path) -> None:
+    from backend.history.store import HistoryStore
+
+    store = HistoryStore(data)
+    cid = store.create().id
+    store.add_turn(cid, "remember the holiday plan", "noted")
+    folder = BackupManager(data, tmp_path / "configs").backup(label="history")
+    parts = {i["path"] for i in json.loads((folder / MANIFEST).read_text("utf-8"))["items"]}
+    assert "history.sqlite3" in parts
+
+    clean = tmp_path / "brand-new-pc"
+    report = BackupManager(clean, tmp_path / "c2").restore(folder)
+    assert "history.sqlite3" in report.restored
+    back = HistoryStore(clean)
+    assert [m.content for m in back.messages(cid)] == ["remember the holiday plan", "noted"]
+    assert [c.id for c in back.list("holiday")] == [cid]  # the search index came back too

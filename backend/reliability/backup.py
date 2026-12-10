@@ -4,6 +4,7 @@ One backup is a folder `<data dir>/backups/full-YYYYMMDD-HHMMSS/` holding:
 
     memory/memory.sqlite3        the memory database (consistent SQLite copy)
     planner/planner.sqlite3      reminders, deadlines, to-dos
+    history.sqlite3              chat history (conversations and their messages)
     generated_tools/...          Tool Builder approval state and snapshots (not `run/`)
     settings.json                the owner's reliability settings
     configs/*.yaml               the repository's configs (permissions, model, backend, ...)
@@ -45,7 +46,8 @@ CONFIGS_DIR = REPO_ROOT / "configs"
 
 MEMORY_DB = "memory/memory.sqlite3"
 PLANNER_DB = "planner/planner.sqlite3"
-DATABASES = (MEMORY_DB, PLANNER_DB)
+HISTORY_DB = "history.sqlite3"  # chat history (Part B), at the top of the data folder
+DATABASES = (MEMORY_DB, PLANNER_DB, HISTORY_DB)
 TOOLS_DIR = "generated_tools"
 TOOLS_SKIP = {"run"}  # temporary run folders, not state
 SETTINGS = "settings.json"
@@ -270,6 +272,8 @@ class BackupManager:
             elif item.path == PLANNER_DB:
                 _copy_sqlite(src, dest)
                 planner_items = _planner_count(dest)
+            elif item.path == HISTORY_DB:
+                _copy_sqlite(src, dest)
             else:
                 shutil.copy2(src, dest)  # replaces the current copy of this one file
             restored.append(item.path)

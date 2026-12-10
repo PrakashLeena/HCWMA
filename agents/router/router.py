@@ -46,6 +46,10 @@ from security.approvals.approval_service import ApprovalService
 log = logging.getLogger(__name__)
 
 ROUTER_DEPTH = 0
+# Recent turns given to the active agent as context (Part B): short, for the CPU model.
+RECENT_TURNS = 4
+RECENT_TURN_CHARS = 300
+RECENT_TOTAL_CHARS = 1200
 # A reply to a clarification question is short ("yes", an address, "the second one"). Longer
 # messages are new requests and are routed as such.
 MAX_ANSWER_WORDS = 12
@@ -60,6 +64,24 @@ class _Pending:
     original: str  # the owner's request the question was about, exactly as typed
     goal: str
     agent: str | None  # the agent that asked; None when the Router itself asked
+
+
+def recent_turns_block(conversation: list[Message]) -> str:
+    """The turns before the owner's latest message, trimmed, as plain lines. Empty if none."""
+    lines: list[str] = []
+    total = 0
+    for turn in reversed(conversation[:-1][-RECENT_TURNS:]):
+        if turn.role not in ("user", "assistant"):
+            continue
+        text = " ".join(turn.content.split())
+        if len(text) > RECENT_TURN_CHARS:
+            text = text[:RECENT_TURN_CHARS].rstrip() + "…"
+        line = f"{'owner' if turn.role == 'user' else 'HCWMA'}: {text}"
+        if total + len(line) > RECENT_TOTAL_CHARS and lines:
+            break
+        total += len(line)
+        lines.append(line)
+    return "\n".join(reversed(lines))
 
 
 class RouterReply(BaseModel):
@@ -276,10 +298,37 @@ class Router:
             return RouterReply(
                 task_id=task_id, action="answer", reply=decision.answer, status="done"
             )
-        return await self._delegate(task_id, decision, user_message)
+        return await self._delegate(
+            task_id, decision, user_message, recent_turns_block(conversation)
+        )
+
+    def pending_for(self, reply: str) -> dict[str, str | None] | None:
+        """What this reply is waiting for, if it is a clarification question (stored with the
+        chat history so a restart does not lose it), else None."""
+        pending = self._pending.get(reply.strip())
+        if pending is None:
+            return None
+        return {
+            "question": pending.question,
+            "original": pending.original,
+            "goal": pending.goal,
+            "agent": pending.agent,
+        }
+
+    def restore_pending(self, reply: str, info: dict[str, str | None]) -> None:
+        """Put back a question stored by `pending_for` (after a restart)."""
+        question, original, goal = info.get("question"), info.get("original"), info.get("goal")
+        if not (question and original and goal) or reply.strip() in self._pending:
+            return
+        agent = info.get("agent")
+        self._remember(reply, _Pending(question, original, goal, agent if agent else None))
 
     async def _delegate(
-        self, task_id: str, decision: RoutingDecision, user_message: str
+        self,
+        task_id: str,
+        decision: RoutingDecision,
+        user_message: str,
+        recent: str = "",
     ) -> RouterReply:
         budget = self._runtime.new_budget()
         done: list[TaskEnvelope] = []
@@ -292,7 +341,7 @@ class Router:
                 root_task_id=task_id,
                 parent_task_id=task_id,
                 depth=ROUTER_DEPTH + 1,
-                context=TaskContext(user_message=user_message),
+                context=TaskContext(user_message=user_message, recent_turns=recent),
                 # The agent gets its own card grant. Anything above T2 still stops at the
                 # approval prompt in the policy layer (build step 9).
                 read_only=False,
