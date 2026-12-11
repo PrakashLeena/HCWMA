@@ -164,7 +164,7 @@ function modelLabel(models) {
     .join(" + ") + " · ";
 }
 
-function addRetry(messageEl, text, voice) {
+function addRetry(messageEl, text, voice, files) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "retry";
@@ -172,7 +172,7 @@ function addRetry(messageEl, text, voice) {
   button.addEventListener("click", () => {
     if (sendButton.disabled) return;
     messageEl.remove();
-    send(text, voice, true);
+    send(text, voice, true, files);
   });
   messageEl.appendChild(button);
 }
@@ -221,8 +221,117 @@ async function ensureConversation() {
   return currentId;
 }
 
-async function send(text, voice, isRetry) {
-  if (!isRetry) addMessage(voice ? "user voice" : "user", text, voice ? voice.meta : undefined);
+// ---- Part D: attach files (button, drop, paste) ----
+// The bytes are sent to the backend, which keeps its own copy in the workspace and scans it on
+// this PC. The page never names a path. The message only carries the ids.
+let attached = []; // {id, name, kind, size}
+const attachChips = el("attach-chips");
+const attachNotice = el("attach-notice");
+const attachInput = el("attach-input");
+
+function renderChips() {
+  attachChips.replaceChildren();
+  attachChips.hidden = attached.length === 0;
+  for (const file of attached) {
+    const chip = document.createElement("span");
+    chip.className = "chip";
+    chip.textContent = "📎 " + file.name + " (" + file.kind + ")";
+    const x = document.createElement("button");
+    x.type = "button";
+    x.textContent = "✕";
+    x.title = "Remove this file from the message";
+    x.setAttribute("aria-label", "Remove " + file.name);
+    x.addEventListener("click", () => {
+      attached = attached.filter((f) => f.id !== file.id);
+      renderChips();
+    });
+    chip.appendChild(x);
+    attachChips.appendChild(chip);
+  }
+}
+
+async function uploadFiles(files) {
+  for (const file of files) {
+    if (attached.length >= 5) { addMessage("error", "At most 5 files per message."); break; }
+    try {
+      const conversationId = await ensureConversation();
+      const response = await fetch(
+        "/conversations/" + encodeURIComponent(conversationId) + "/uploads?name=" +
+          encodeURIComponent(file.name || "pasted-image.png"),
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/octet-stream", "Authorization": "Bearer " + memoryToken },
+          body: file,
+        });
+      if (!response.ok) {
+        let detail = "Upload failed (" + response.status + ").";
+        try { const b = await response.json(); if (typeof b.detail === "string") detail = b.detail; } catch { /* generic */ }
+        addMessage("error", detail);
+        continue;
+      }
+      const body = await response.json();
+      attached.push({ id: body.id, name: body.name, kind: body.kind, size: body.size });
+      if (body.notice) { attachNotice.textContent = body.notice; attachNotice.hidden = false; }
+      renderChips();
+    } catch {
+      addMessage("error", "Could not upload the file. Is the backend running?");
+    }
+  }
+}
+
+el("attach").addEventListener("click", () => attachInput.click());
+attachInput.addEventListener("change", () => {
+  uploadFiles(Array.from(attachInput.files));
+  attachInput.value = "";
+});
+chatForm.addEventListener("dragover", (event) => {
+  if (event.dataTransfer && Array.from(event.dataTransfer.types).includes("Files")) {
+    event.preventDefault();
+    chatForm.classList.add("dragging");
+  }
+});
+chatForm.addEventListener("dragleave", () => chatForm.classList.remove("dragging"));
+chatForm.addEventListener("drop", (event) => {
+  chatForm.classList.remove("dragging");
+  if (event.dataTransfer && event.dataTransfer.files.length) {
+    event.preventDefault();
+    uploadFiles(Array.from(event.dataTransfer.files));
+  }
+});
+chatInput.addEventListener("paste", (event) => {
+  const files = Array.from((event.clipboardData && event.clipboardData.files) || []);
+  if (files.length) { event.preventDefault(); uploadFiles(files); }
+});
+
+// A stored user message carries "[Attached file: name | kind | size | path]" lines: the page
+// shows only the names, never the place of the copy.
+function splitAttached(text) {
+  const names = [];
+  const clean = text.replace(/^\[Attached file: ([^|\]\n]+) \|[^\]\n]*\]$/gm, (_m, name) => {
+    names.push(name.trim());
+    return "";
+  }).trim();
+  return { clean, names };
+}
+
+function addUserMessage(text, kind, meta) {
+  const { clean, names } = splitAttached(text);
+  const div = addMessage(kind, clean, meta);
+  if (names.length) {
+    const small = document.createElement("span");
+    small.className = "files";
+    small.textContent = "📎 " + names.join(", ");
+    div.appendChild(small);
+  }
+  return div;
+}
+
+async function send(text, voice, isRetry, files) {
+  files = files || [];
+  if (!isRetry) {
+    const shown = text + (files.length ? "\n" + files.map((f) => "[Attached file: " + f.name + " | " + f.kind + " | | ]").join("\n") : "");
+    addUserMessage(shown, voice ? "user voice" : "user", voice ? voice.meta : undefined);
+  }
   const pending = addMessage("assistant pending", "HCWMA is working…");
   sendButton.disabled = true;
   // While this request waits, ask whether HCWMA is starting Ollama, and say so.
@@ -244,6 +353,7 @@ async function send(text, voice, isRetry) {
       body: JSON.stringify({
         messages: [{ role: "user", content: text }],
         conversation_id: conversationId,
+        attachments: files.map((f) => f.id),
       }),
     });
     pending.remove();
@@ -262,7 +372,7 @@ async function send(text, voice, isRetry) {
       const failed = addMessage("error", detail);
       // 2026-12-11: a refused request (low RAM, busy, paused, cloud error) is kept: Retry sends
       // the same text again, as if just typed.
-      if (response.headers.get("X-HCWMA-Retry")) addRetry(failed, text, voice);
+      if (response.headers.get("X-HCWMA-Retry")) addRetry(failed, text, voice, files);
       return;
     }
     const body = await response.json();
@@ -295,10 +405,14 @@ tokenForm.addEventListener("submit", (event) => {
 
 chatForm.addEventListener("submit", (event) => {
   event.preventDefault();
-  const text = chatInput.value.trim();
+  const files = attached;
+  const text = chatInput.value.trim() || (files.length ? "Please look at the attached file." : "");
   if (!text || sendButton.disabled) return;
   chatInput.value = "";
-  send(text);
+  attached = [];
+  attachNotice.hidden = true;
+  renderChips();
+  send(text, undefined, false, files);
 });
 
 chatInput.addEventListener("keydown", (event) => {
@@ -591,7 +705,7 @@ async function openConversation(id) {
   currentId = id;
   messagesEl.replaceChildren();
   for (const m of body.messages) {
-    if (m.role === "user") { addMessage("user", m.content); continue; }
+    if (m.role === "user") { addUserMessage(m.content, "user"); continue; }
     const meta = m.meta || {};
     addMessage("assistant", m.content, meta.status ? replyMeta({
       models: meta.models, agents: meta.agents, status: meta.status, stopped_by: meta.stopped_by,

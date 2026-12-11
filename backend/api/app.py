@@ -37,6 +37,7 @@ from agents.runtime.model_queue import PAUSED_MESSAGE, ModelPaused
 from backend.api.apps_routes import add_app_routes
 from backend.api.cloud_routes import add_cloud_routes
 from backend.api.history_routes import add_history_routes
+from backend.api.upload_routes import add_upload_routes, attachment_lines
 from backend.apps_service import AppsService
 from backend.auth.token import token_matches
 from backend.config import BackendConfig
@@ -53,6 +54,7 @@ from backend.schemas.approvals import (
     ToolRollbackRequest,
 )
 from backend.schemas.chat import ChatRequest, ChatResponse, HealthResponse
+from backend.uploads.store import UploadStore
 from integrations.adapters.local_data.planner_store import PlannerStore
 from integrations.adapters.local_data.when_parser import describe
 from integrations.generated_tools.review import ReviewRefused, ReviewService
@@ -157,6 +159,7 @@ def create_app(
     cloud: ModelDispatcher | None = None,
     unload_local: Callable[[], None] | None = None,
     history: HistoryStore | None = None,
+    uploads: UploadStore | None = None,
 ) -> FastAPI:
     if not token:
         raise ValueError("the backend needs a non-empty API token")
@@ -173,6 +176,11 @@ def create_app(
         return dispatcher().settings.load().mode
 
     history_store = history or HistoryStore()
+    if uploads is None:
+        from security.permissions.path_check import PathPolicy
+
+        uploads = UploadStore(PathPolicy.from_config().workspace)
+    upload_store = uploads
 
     def ensure_local() -> None:
         """Start Ollama only when a call really runs on the local model (Hybrid local agent,
@@ -269,6 +277,11 @@ def create_app(
     ) -> ChatResponse:
         conversation = [Message(role=t.role, content=t.content) for t in request.messages]
         stored_id = request.conversation_id
+        if request.attachments and stored_id is not None:
+            # Part D: name, type, size and the copy's place go into the message (never content).
+            block, _ = attachment_lines(upload_store, stored_id, request.attachments)
+            last = conversation[-1]
+            conversation[-1] = Message(role="user", content=f"{last.content}\n\n{block}")
         if stored_id is not None:
             # Part B: the stored conversation supplies the context (last few turns, trimmed);
             # only the new user message is taken from the request.
@@ -616,7 +629,10 @@ def create_app(
 
     add_app_routes(app, require_token, apps, reliability, WEB_DIR)
     add_cloud_routes(app, require_token, dispatcher, WEB_DIR, _audit_logger, on_mode_change)
-    add_history_routes(app, require_token, lambda: history_store)
+    add_history_routes(
+        app, require_token, lambda: history_store, on_delete=upload_store.delete_conversation
+    )
+    add_upload_routes(app, require_token, lambda: upload_store, lambda: history_store, mode)
 
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:

@@ -78,6 +78,26 @@ class UnsupportedTask(BaseModel):
         return self
 
 
+class AttachmentRoute(BaseModel):
+    """Part D: the card takes a message with attached files of these kinds when the owner's words
+    match one of `patterns` (none = always). Routed by code, no Router model call. If two cards
+    claim the same files the Router model decides."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    kinds: list[str] = Field(min_length=1)
+    patterns: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _compiles(self) -> AttachmentRoute:
+        for p in self.patterns:
+            try:
+                re.compile(p, re.IGNORECASE)
+            except re.error as exc:
+                raise ValueError(f"attachment pattern does not compile: {p!r}") from exc
+        return self
+
+
 class AgentCard(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -113,6 +133,8 @@ class AgentCard(BaseModel):
     change_words: list[str] = Field(default_factory=list)
     # Rule-based Router fast path for very clear requests (see FastRoute). Workers only.
     fast_route: FastRoute | None = None
+    # Part D: attached files this agent handles (see AttachmentRoute). Workers only.
+    attachment_route: AttachmentRoute | None = None
     # Write a short episodic note when this agent finishes a task (memory policy 4).
     # Off for agents whose goals must not be repeated into memory (the Librarian: a
     # "forget X" goal would otherwise store X again).

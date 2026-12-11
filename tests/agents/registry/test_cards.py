@@ -47,6 +47,7 @@ def test_shipped_cards_load() -> None:
         "planner",
         "system_settings",
         "tool_builder",
+        "vision",
         "web_research",
     ]
     assert registry.prompt_for(registry.router).startswith("# HCWMA Router")
