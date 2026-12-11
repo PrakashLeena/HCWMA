@@ -36,9 +36,12 @@ from agents.runtime.model_lock import BUSY_MESSAGE, ModelBusy, check_free
 from agents.runtime.model_queue import PAUSED_MESSAGE, ModelPaused
 from backend.api.apps_routes import add_app_routes
 from backend.api.cloud_routes import add_cloud_routes
+from backend.api.history_routes import add_history_routes
+from backend.api.upload_routes import add_upload_routes, attachment_lines
 from backend.apps_service import AppsService
 from backend.auth.token import token_matches
 from backend.config import BackendConfig
+from backend.history.store import HistoryStore
 from backend.reliability.health import HealthReport
 from backend.reliability.resources import low_resource_warnings
 from backend.reliability.service import ReliabilityService
@@ -51,6 +54,7 @@ from backend.schemas.approvals import (
     ToolRollbackRequest,
 )
 from backend.schemas.chat import ChatRequest, ChatResponse, HealthResponse
+from backend.uploads.store import UploadStore
 from integrations.adapters.local_data.planner_store import PlannerStore
 from integrations.adapters.local_data.when_parser import describe
 from integrations.generated_tools.review import ReviewRefused, ReviewService
@@ -101,6 +105,25 @@ _SECURITY_HEADERS = {
 }
 
 
+def _stored_context(
+    store: HistoryStore, conversation_id: str, new_message: Message, handler: object
+) -> list[Message]:
+    """The last few stored turns (trimmed) plus the owner's new message.
+
+    If the last stored reply was a question HCWMA is waiting on, it is given in full and its
+    pending state is restored in the Router (so "yes" still works after a restart)."""
+    turns = store.recent_turns(conversation_id)
+    context = [Message(role=t.role, content=t.content) for t in turns]  # type: ignore[arg-type]
+    stored = store.messages(conversation_id)
+    if stored and stored[-1].role == "assistant":
+        pending = stored[-1].meta.get("pending")
+        restore = getattr(handler, "restore_pending", None)
+        if isinstance(pending, dict) and restore is not None and context:
+            context[-1] = Message(role="assistant", content=stored[-1].content)
+            restore(stored[-1].content, pending)
+    return [*context, new_message]
+
+
 def _unload_local_model() -> None:
     """Unload Qwen if Ollama has it loaded (after any model call in flight)."""
     from agents.runtime.model_queue import get_model_queue
@@ -135,6 +158,8 @@ def create_app(
     apps: AppsService | None = None,
     cloud: ModelDispatcher | None = None,
     unload_local: Callable[[], None] | None = None,
+    history: HistoryStore | None = None,
+    uploads: UploadStore | None = None,
 ) -> FastAPI:
     if not token:
         raise ValueError("the backend needs a non-empty API token")
@@ -149,6 +174,13 @@ def create_app(
 
     def mode() -> str:
         return dispatcher().settings.load().mode
+
+    history_store = history or HistoryStore()
+    if uploads is None:
+        from security.permissions.path_check import PathPolicy
+
+        uploads = UploadStore(PathPolicy.from_config().workspace)
+    upload_store = uploads
 
     def ensure_local() -> None:
         """Start Ollama only when a call really runs on the local model (Hybrid local agent,
@@ -182,6 +214,10 @@ def create_app(
             # Step 18: before any new request, whatever a crash left running is marked
             # interrupted (never re-run) and its approval prompts are cancelled.
             reliability.recover()
+        try:
+            history_store.purge_expired()  # Part B: the owner's retention setting
+        except Exception:  # noqa: BLE001 - history housekeeping never stops the app
+            logger.warning("chat history retention check failed")
         if dispatcher().settings.load().cloud_only:
             # Started in Cloud mode: a Qwen left loaded (an Ollama started elsewhere, an
             # earlier run) is unloaded, never used.
@@ -240,6 +276,20 @@ def create_app(
         request: ChatRequest, http: Request, background: BackgroundTasks
     ) -> ChatResponse:
         conversation = [Message(role=t.role, content=t.content) for t in request.messages]
+        stored_id = request.conversation_id
+        if request.attachments and stored_id is not None:
+            # Part D: name, type, size and the copy's place go into the message (never content).
+            block, _ = attachment_lines(upload_store, stored_id, request.attachments)
+            last = conversation[-1]
+            conversation[-1] = Message(role="user", content=f"{last.content}\n\n{block}")
+        if stored_id is not None:
+            # Part B: the stored conversation supplies the context (last few turns, trimmed);
+            # only the new user message is taken from the request.
+            if history_store.get(stored_id) is None:
+                raise HTTPException(status_code=404, detail="no such conversation")
+            conversation = _stored_context(
+                history_store, stored_id, conversation[-1], http.app.state.handler
+            )
         start = time.perf_counter()
         if reliability is not None:
             # Step 18: every chat request runs Qwen (a heavy task). Refused while the model is
@@ -290,10 +340,34 @@ def create_app(
                 detail="the local model is not available; check that Ollama is running",
                 headers=RETRY,
             ) from None
+        session = request.session_id or stored_id
         summarize = getattr(http.app.state.handler, "summarize", None)
-        if summarize is not None and request.session_id:
+        if summarize is not None and session:
             # After the reply is sent (step 10): one short summary per chat session.
-            background.add_task(summarize, conversation, request.session_id)
+            background.add_task(summarize, conversation, session)
+        title = None
+        if stored_id is not None:
+            # Saved only now, with the reply: a refused request leaves no trace, so Retry
+            # does not duplicate it.
+            pending_for = getattr(http.app.state.handler, "pending_for", None)
+            info = history_store.add_turn(
+                stored_id,
+                conversation[-1].content,
+                reply.reply.strip(),
+                reply_meta={
+                    "action": reply.action,
+                    "status": reply.status,
+                    "agents": reply.agents,
+                    "tool_calls": reply.tool_calls,
+                    "stopped_by": reply.stopped_by,
+                    "task_id": reply.task_id,
+                    "total_s": round(time.perf_counter() - start, 2),
+                    "models": [m.model_dump() for m in used.models],
+                    "notes": used.notes,
+                    "pending": pending_for(reply.reply) if pending_for else None,
+                },
+            )
+            title = info.title
         return ChatResponse(
             reply=reply.reply.strip(),
             action=reply.action,
@@ -305,6 +379,8 @@ def create_app(
             total_s=round(time.perf_counter() - start, 2),
             models=used.models,
             notes=used.notes,
+            conversation_id=stored_id,
+            conversation_title=title,
         )
 
     # --- build step 9: approval prompts and the stop control -------------------------------
@@ -553,6 +629,10 @@ def create_app(
 
     add_app_routes(app, require_token, apps, reliability, WEB_DIR)
     add_cloud_routes(app, require_token, dispatcher, WEB_DIR, _audit_logger, on_mode_change)
+    add_history_routes(
+        app, require_token, lambda: history_store, on_delete=upload_store.delete_conversation
+    )
+    add_upload_routes(app, require_token, lambda: upload_store, lambda: history_store, mode)
 
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:

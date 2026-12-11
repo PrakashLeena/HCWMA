@@ -53,6 +53,12 @@ fast_route:
 # instead of passing it on as fact (owner decision 2026-11-20).
 requires_tool: true
 
+# An attached picture with an edit request goes here (Part D); other words go to Vision.
+attachment_route:
+  kinds: [image]
+  patterns:
+    - '\b(resize|crop|convert|rotate|flip|filter|grayscale|greyscale|black\s+and\s+white|blur|sharpen|compress|thumbnail|brighten|darken|edit)\b'
+
 # Live facts only this agent can check: a model-Router answer to such a question is sent here
 # instead (owner decision 2026-11-20).
 live_facts:

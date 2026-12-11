@@ -90,8 +90,9 @@ PRESETS: dict[str, Preset] = {
 
 # What leaves the PC when cloud is on. Shown before the owner enables it (and on the page).
 DATA_LEAVING = (
-    "The text of your chat requests and the recent conversation for every agent that runs in "
-    "the cloud.",
+    "The text of your chat requests for every agent that runs in the cloud, plus the last few "
+    "turns of the open conversation from your saved chat history (trimmed; only for calls that "
+    "run in the cloud, never the rest of the history).",
     "Each such agent's instructions and the list of tools it may use (names and argument shapes).",
     "Tool results those agents read: file names and folder listings, file and document text, "
     "web page text, window contents, image details, code and error output.",
