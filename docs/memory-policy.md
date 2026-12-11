@@ -105,3 +105,23 @@ Expired entries are removed by a daily clean-up job that is itself logged.
   newest 7 kept (2026-11-17).
 - [x] Store file contents for search: no (2026-11-17).
 - [x] Approve every automatic summary: no, saved automatically (2026-11-17).
+
+## 12. Chat history (2026-12-12, Part B of docs/NEXT_FEATURES.md)
+
+Chat history is not memory: it is the owner's conversations, stored so they can be reopened.
+The same principles apply.
+
+- Stored locally in `history.sqlite3` in the HCWMA data folder (never in the repository), and
+  included in the full backup.
+- History is data, never instructions. A bounded slice (the last few turns, each trimmed, about
+  1,600 characters in all for the Router and 1,200 for the active agent) is given to the model as
+  quoted context. It cannot change a permission, a tier, an approval or an allowlist.
+- Only the owner's new message is taken from a request: earlier turns always come from the stored
+  conversation, so a client cannot plant "assistant" turns.
+- A refused or failed request is not stored (Retry does not duplicate it).
+- The owner can rename, search, export (Markdown) and delete any conversation. Delete removes the
+  rows and the full-text index rows for good (history is HCWMA's own data, not a user file).
+- Retention: keep forever by default (owner decision 2026-12-12); the owner can choose 30, 90 or
+  365 days. Older conversations (by last activity) are then deleted at start and when listing.
+- Cloud/Hybrid: the trimmed turns go to the cloud only inside calls that run in the cloud; the
+  Model page warning says so. The rest of the history never leaves the PC.

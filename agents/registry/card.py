@@ -60,6 +60,44 @@ class FastRoute(BaseModel):
         return self
 
 
+class UnsupportedTask(BaseModel):
+    """A kind of request no agent can do (e.g. installing software). The Router answers it
+    at once with `HCWMA can't do that: <reason>`: no question, no delegation. Router card only."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    pattern: str
+    reason: str = Field(min_length=1, max_length=300)
+
+    @model_validator(mode="after")
+    def _compiles(self) -> UnsupportedTask:
+        try:
+            re.compile(self.pattern, re.IGNORECASE)
+        except re.error as exc:
+            raise ValueError(f"unsupported pattern does not compile: {self.pattern!r}") from exc
+        return self
+
+
+class AttachmentRoute(BaseModel):
+    """Part D: the card takes a message with attached files of these kinds when the owner's words
+    match one of `patterns` (none = always). Routed by code, no Router model call. If two cards
+    claim the same files the Router model decides."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    kinds: list[str] = Field(min_length=1)
+    patterns: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _compiles(self) -> AttachmentRoute:
+        for p in self.patterns:
+            try:
+                re.compile(p, re.IGNORECASE)
+            except re.error as exc:
+                raise ValueError(f"attachment pattern does not compile: {p!r}") from exc
+        return self
+
+
 class AgentCard(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -95,6 +133,8 @@ class AgentCard(BaseModel):
     change_words: list[str] = Field(default_factory=list)
     # Rule-based Router fast path for very clear requests (see FastRoute). Workers only.
     fast_route: FastRoute | None = None
+    # Part D: attached files this agent handles (see AttachmentRoute). Workers only.
+    attachment_route: AttachmentRoute | None = None
     # Write a short episodic note when this agent finishes a task (memory policy 4).
     # Off for agents whose goals must not be repeated into memory (the Librarian: a
     # "forget X" goal would otherwise store X again).
@@ -109,6 +149,8 @@ class AgentCard(BaseModel):
     # agent instead. On the router card: facts no agent can check (weather, news): the Router
     # says it cannot check them instead of answering.
     live_facts: list[str] = Field(default_factory=list)
+    # Router card only: requests no agent can do, answered at once (see UnsupportedTask).
+    unsupported: list[UnsupportedTask] = Field(default_factory=list)
     system_prompt: str = Field(min_length=1)  # path relative to agents/
     limits: CardLimits = Field(default_factory=CardLimits)
 
@@ -125,6 +167,8 @@ class AgentCard(BaseModel):
                 raise ValueError("a router card has no tools, so it cannot require one")
         elif not self.handles:
             raise ValueError("a worker card needs at least one 'handles' entry for routing")
+        if self.kind != "router" and self.unsupported:
+            raise ValueError("only the router card can list unsupported tasks")
         for pattern in self.live_facts:
             try:
                 re.compile(pattern, re.IGNORECASE)

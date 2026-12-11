@@ -5,7 +5,8 @@ A Router mini agent delegates each request to a specialist sub-agent. All agents
 one local Qwen model, one memory service and one local MCP tool gateway.
 
 You (Claude Code) are the **builder** of HCWMA. At runtime HCWMA uses the local Qwen
-model, not Claude. Never add a dependency on a cloud LLM API.
+model, not Claude. Local model is the default. A cloud LLM may be used only when the owner
+enables it with their own API key. No cloud SDKs; use httpx.
 
 ## Read first
 
@@ -76,6 +77,8 @@ ruff check . && ruff format .   # lint + format
 ollama pull qwen3.5:4b          # local model (needs Ollama on 127.0.0.1:11434; HCWMA starts the installed `ollama serve` itself when it is down)
 python -m model.serving.text_model   # make the daily model qwen3.5-text:4b from qwen3.5:4b's weights, without the vision projector (no download; switch back: ollama_model in configs/model.yaml)
 python -m model.serving.chat    # chat with the model in the terminal
+python -m model.serving.cloud status   # optional cloud model (owner's own key; Local only by default). Also: set-key <profile> (hidden input, keyring, read back) | delete-key <profile> | configure --preset nvidia|groq|openai|openrouter|deepseek|anthropic|gemini|custom --model M [--base-url --budget --price-in --price-out] | mode local|hybrid|cloud (shows the data warning) | test
+# Model page (main way, no terminal): http://127.0.0.1:8765/cloud — "Model" in the chat header: provider profiles + keys, model list, Test connection, mode, budget, per-agent Hybrid table
 python -m model.evaluation.benchmark --runs 3   # writes docs/benchmarks.md (~10 min on CPU); HCWMA_OLLAMA_MODEL=<tag> tries another installed tag (also eval_routing, ram_soak)
 python -m model.evaluation.ram_soak --runs 20 --label now   # RAM of Ollama's llama-server after each of 20 requests (~3 min on CPU; --out FILE appends the table)
 python -m app.desktop           # the desktop app: starts the backend, opens the window + tray icon (Health, Stop everything, Pause model, plugged-in-only, Start with Windows, Back up now, Quit); approval prompts appear in the window; push-to-talk: hold the talk button or F9; only one HCWMA may run (lock in the data folder)
@@ -107,6 +110,8 @@ python -m agents.router.demo_gmail [read] [draft] [send]   # Step 15 check on yo
 python -m agents.router.demo_whatsapp --chat "Message yourself" [list] [read] [send]   # Step 15 check on your REAL WhatsApp Desktop (needs Ollama + WhatsApp open and linked; the send step waits for your y; only your own chat is sent to)
 python -m agents.router.demo_planner_docs   # Step 15 (Planner + Documents & Study) check THROUGH the running desktop app (start python -m app.desktop first, new code; needs Ollama, ~8 min): summarize/open/PDF/Word docs from workspace/step15_docs_demo_<time>/, planted "delete files" line ignored, originals unchanged; "Remind me on Friday", a 2-minute reminder shown by the tray, demo items cancelled at the end
 deployment\installer\install.cmd        # Step 18: installer for a fresh Windows PC (venv + pinned packages, Ollama check, asks before the model pull, token, health, shortcuts; -DryRun)
+python -m deployment.installer.shortcuts install   # Part C: Desktop + Start-menu shortcuts with the HCWMA icon (pythonw, no console); also: remove
+deployment\installer\uninstall.cmd      # Part C: removes shortcuts + Start with Windows, asks before the data folder (default No) and the program folder (Recycle Bin)
 deployment\scripts\start_hcwma.cmd      # Step 18: one-click start (pythonw, no console); a second start brings the running window forward
 python -m backend.reliability backup    # Step 18: full backup now (memory, planner, tool state, settings, configs; newest 7 kept). Also: backups | restore <folder> [--data-dir D --configs-dir C] | health | tasks | startup on|off|status
 python -m backend.reliability.crash_drill   # Step 18 check: forced restart mid-task (approval waiting) -> interrupted, prompt cancelled, nothing re-run (quit the app first; needs Ollama, ~3-6 min; own data folder in workspace/step18_drill_<time>/)

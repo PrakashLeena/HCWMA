@@ -13,11 +13,30 @@
     <a class="link" href="/status" title="Ollama, model, RAM, disk, Gmail, WhatsApp, backups">Health</a>
     <a class="link" href="/tools" title="Review tools written by the Tool Builder">Tools</a>
     <a class="link" href="/apps" title="Apps HCWMA may open, adapters, app scan">Apps</a>
+    <a class="link" href="/cloud" title="Local only, Hybrid or Cloud; API key, budget">Model</a>
     <button id="forget" type="button" class="link" hidden>Forget token</button>
     <button id="stop" type="button" class="danger" hidden
             title="Halt every agent and withdraw every approval prompt">Stop everything</button>
   </header>
 
+  <div id="layout">
+  <aside id="sidebar" aria-label="Conversations" hidden>
+    <button id="new-chat" type="button">+ New chat</button>
+    <input id="chat-search" type="search" placeholder="Search chats" autocomplete="off"
+           spellcheck="false" aria-label="Search chats">
+    <ul id="conversations"></ul>
+    <p id="no-chats" class="hint" hidden>No chats yet.</p>
+    <div class="retention">
+      <label for="retention">Keep chats</label>
+      <select id="retention" title="Older chats are deleted automatically">
+        <option value="">forever</option>
+        <option value="365">365 days</option>
+        <option value="90">90 days</option>
+        <option value="30">30 days</option>
+      </select>
+    </div>
+  </aside>
+  <div id="chat-col">
   <main id="messages" aria-live="polite"></main>
 
   <section id="approvals" class="panel" aria-live="assertive" hidden></section>
@@ -35,8 +54,13 @@
   </form>
 
   <form id="chat-form" class="panel" hidden>
+    <div id="attach-chips" class="chips" hidden></div>
+    <p id="attach-notice" class="attach-notice" hidden></p>
     <div class="row">
-      <textarea id="chat-input" rows="2" placeholder="Message HCWMA (Enter to send, Shift+Enter for a new line)" required></textarea>
+      <button id="attach" type="button" class="attach" title="Attach a file or picture (or drop or paste one here): images, PDF, Word, text, CSV, Excel, code. Up to 25 MB each, 5 files.">📎</button>
+      <input id="attach-input" type="file" hidden multiple
+             accept=".png,.jpg,.jpeg,.webp,.pdf,.docx,.txt,.md,.log,.csv,.xlsx,.py,.js,.ts,.tsx,.jsx,.java,.c,.h,.cpp,.hpp,.cs,.go,.rs,.rb,.php,.swift,.kt,.sql,.sh,.ps1,.bat,.cmd,.html,.css,.json,.yaml,.yml,.toml,.xml,.ini,.cfg,.r,.lua,.dart">
+      <textarea id="chat-input" rows="2" placeholder="Message HCWMA (Enter to send, Shift+Enter for a new line)"></textarea>
       <button id="send" type="submit">Send</button>
     </div>
     <div id="voice-row" class="row voice" hidden>
@@ -51,6 +75,9 @@
       <span id="voice-state" class="voice-state"></span>
     </div>
   </form>
+
+  </div>
+  </div>
 
   <script src="/static/chat.js"></script>
 </body>

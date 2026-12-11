@@ -34,6 +34,7 @@ from backend.reliability.resources import (
     ResourceSnapshot,
     heavy_task_refusal,
     low_resource_warnings,
+    ram_is_low,
     take_snapshot,
 )
 from backend.reliability.settings import AppSettings, SettingsStore
@@ -166,9 +167,39 @@ class ReliabilityService:
         return self._snapshot()
 
     def refusal(self) -> str | None:
+        """Why a new chat request must not start, or None. Checked once at the start of a
+        request; in Hybrid a local agent's call checks again when it runs (`local_refusal`)."""
+        from model.serving.cloud.settings import CloudSettingsStore
+
+        cloud = CloudSettingsStore().load()
+        if cloud.cloud_only or (cloud.mode == "hybrid" and cloud.warning_accepted_at):
+            # Cloud mode (2026-11-26): no request loads Qwen, so the RAM / battery limits for
+            # heavy (local model) tasks do not apply. Hybrid (2026-12-11): the Router and the
+            # cloud-routed agents never need local RAM; a local agent's call is checked when
+            # it runs. Pause still stops every model call.
+            return heavy_task_refusal(
+                self.snapshot(),
+                AppSettings(),
+                model_paused=self.model.paused,
+                check_resources=False,
+            )
+        # "When RAM is low, use the cloud model": low RAM does not refuse; those calls go to
+        # the cloud (the dispatcher decides per call). Disk and battery limits still apply.
+        return heavy_task_refusal(
+            self.snapshot(),
+            self.settings.load(),
+            model_paused=self.model.paused,
+            ignore_ram=cloud.low_ram_cloud_ready,
+        )
+
+    def local_refusal(self) -> str | None:
+        """Why a call on the LOCAL model must not start now (Hybrid: a local agent's call)."""
         return heavy_task_refusal(
             self.snapshot(), self.settings.load(), model_paused=self.model.paused
         )
+
+    def low_ram(self) -> bool:
+        return ram_is_low(self.snapshot(), self.settings.load())
 
     def pause_model(self) -> None:
         self.model.pause()
@@ -179,6 +210,17 @@ class ReliabilityService:
         self.audit.reliability(action="resume_model", outcome="resumed")
 
     # ---------- health page ----------
+
+    def _cloud_item(self) -> HealthItem:
+        """Mode and provider status of the optional cloud model (2026-11-26). No network."""
+        try:
+            from agents.runtime.model_queue import get_dispatcher
+            from model.serving.cloud.dispatcher import health_value
+
+            ok, value = health_value(get_dispatcher())
+        except Exception as exc:  # noqa: BLE001 - shown as "could not check"
+            ok, value = None, f"could not check ({type(exc).__name__})"
+        return HealthItem(name="Cloud model", ok=ok, value=value)
 
     def _model_items(self) -> list[HealthItem]:
         try:
@@ -220,6 +262,7 @@ class ReliabilityService:
         found = run_probes(self._probes)
         snap = self.snapshot()
         items = self._model_items()
+        items.append(self._cloud_item())
         ram_ok = snap.free_ram_mb >= settings.min_free_ram_mb
         disk_ok = snap.free_disk_gb >= settings.min_free_disk_gb
         items.append(

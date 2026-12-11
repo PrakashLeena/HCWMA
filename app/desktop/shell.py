@@ -18,6 +18,8 @@ Approving or denying happens in the window (the approval card in the chat page).
 from __future__ import annotations
 
 import json
+import re
+from pathlib import Path
 from typing import Any, Protocol
 
 from PySide6.QtCore import Qt, QTimer, QUrl
@@ -102,6 +104,17 @@ def reminder_message(due: list[dict[str, Any]]) -> str:
         label = "Deadline" if item.get("kind") == "deadline" else "Reminder"
         lines.append(f"{label}: {item.get('title', '')} ({item.get('due_text', '')})")
     return "\n".join(lines)
+
+
+EXPORT_NAME = re.compile(r"^hcwma-[A-Za-z0-9-]{1,40}\.md$")
+
+
+def export_download_target(file_name: str, downloads: Path) -> tuple[str, str] | None:
+    """(folder, file name) for a chat export the page asked to download, else None. Only
+    `hcwma-<id>.md` goes to the Downloads folder; every other download is refused."""
+    if not EXPORT_NAME.match(file_name):
+        return None
+    return str(downloads), file_name
 
 
 def make_icon() -> QIcon:
@@ -366,11 +379,23 @@ class ChatWindow(QMainWindow):
         script.setRunsOnSubFrames(False)
         self._profile.scripts().insert(script)
 
+        self._profile.downloadRequested.connect(self._on_download)
         self._page = LocalOnlyPage(self._profile, self)
         self._view = QWebEngineView(self)
         self._view.setPage(self._page)
         self.setCentralWidget(self._view)
         self._view.load(QUrl(base_url + "/"))
+
+    def _on_download(self, download: Any) -> None:
+        """ "Export as Markdown" in the chat sidebar: saved to Downloads, nothing else is."""
+        target = export_download_target(download.downloadFileName(), Path.home() / "Downloads")
+        if target is None:
+            download.cancel()
+            return
+        folder, name = target
+        download.setDownloadDirectory(folder)
+        download.setDownloadFileName(name)
+        download.accept()
 
     def open_page(self, path: str) -> None:
         """Show one of the backend's own pages (`/status` is the health page)."""

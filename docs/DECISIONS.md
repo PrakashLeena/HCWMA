@@ -384,3 +384,90 @@ the 5 GB limit, so HCWMA refuses new requests until space is freed on C: (owner 
   Qwen with the text-only model (it does not today).
 - `HCWMA_OLLAMA_MODEL=<tag>` overrides `ollama_model` for A/B runs (eval, benchmark, ram_soak).
 
+## Optional cloud LLM (owner decision, 2026-11-26)
+
+- CLAUDE.md rule changed from "Never add a dependency on a cloud LLM API" to: "Local model is the
+  default. A cloud LLM may be used only when the owner enables it with their own API key. No cloud
+  SDKs; use httpx."
+- Backends behind `model/serving/` (`model/serving/cloud/`): OpenAI-compatible (base URL + model:
+  OpenAI, Groq, OpenRouter, DeepSeek), Anthropic, Google Gemini. Native tool calling; the same
+  Pydantic `ToolCall` validation as the local model.
+- Modes (cloud page `/cloud`): Local only (default), Hybrid, Cloud. Hybrid default: router, coding,
+  debugging, web_research, image_editing, tool_builder, echo -> cloud; communication,
+  memory_librarian, documents_study, file_system, planner, system_settings, app_automation -> local.
+  Per-agent override (Hybrid only).
+- Leaving Local only needs an owner click on a warning that lists what leaves the PC.
+- API key only in the OS credential store; never in files, logs, audit or Git. One key per provider
+  profile, service `HCWMA-cloud-<profile>`, user `api_key` (fix 2026-11-26: the first version used
+  service `hcwma`, which Windows treats as the same target as Gmail's `HCWMA` entry; a later Gmail
+  write displaced the key). Every save is read back; "saved" only when the same key comes back.
+- The Model page (`/cloud`, "Model" in the chat header) is the main way to manage it, no terminal:
+  provider presets (NVIDIA, Groq, OpenAI, OpenRouter, DeepSeek, Anthropic, Gemini, Custom base URL),
+  saved provider profiles with one-click switching, key field (shows only "ends with …XXXX"; a
+  pasted "Bearer " is dropped), model list from the provider's `/models`, Test connection, Remove key.
+- Before sending: protected-path names/contents and secret patterns (API keys, tokens, passwords,
+  private keys, card numbers) are redacted.
+- Cloud mode (owner bug report 2026-11-26): every model call goes to the active cloud profile (Router,
+  every agent, session summaries). Qwen is never loaded or started ahead of use: no Ollama auto-start at
+  launch, no per-request start, no reload after a sandbox test; switching to Cloud (or starting in Cloud
+  mode) unloads it. The RAM / battery limits for heavy tasks do not apply in Cloud mode; Pause still does.
+- No silent fallback: a failed cloud call (key, credits, rate limit, network, time-out, budget, no key)
+  stops the request and the chat shows the reason. "Fall back to local if cloud fails" on the Model page
+  (default off) lets the local model answer instead, with a note; Ollama is then started only for it.
+- Hybrid: exactly the per-agent table; Ollama starts only when a local agent's call runs. Session
+  summaries count as `memory_librarian`.
+- Mode changes apply to the next call (settings are read per call) and are kept in `cloud.json`.
+- Monthly budget (USD, owner-set prices per million tokens); usage in `<data dir>/cloud_usage.json`.
+  Budget 0 = unlimited while the active profile's prices are 0 (free credits); with prices set, 0
+  means no cloud spending.
+  Audit `cloud_call` records provider, model, agent, tokens, cost and outcome; never prompt text.
+- Policy, approvals, allowlists, fast path and the model queue are unchanged: cloud calls also go
+  through `model_queue.py`, one at a time.
+- Thinking models (owner decision 2026-11-26, after measuring NVIDIA: all three test models "think"
+  by default; with max_tokens 20 the whole budget went to thinking and the answer was empty):
+  per-profile "Thinking off", default on. Sent as `chat_template_kwargs: {enable_thinking: false}`
+  (OpenAI-compatible) or `thinkingConfig.thinkingBudget: 0` (Gemini); Anthropic never thinks unless
+  asked. A provider that refuses the switch (HTTP 400) is asked again without it, once per model per
+  run. Whenever thinking may be on, max_tokens gets +1024 headroom. An empty answer is an error with
+  its reason ("spent its whole answer budget thinking" / "empty answer"), never passed on.
+- Cloud time-out default 90 s per call (editable on the Model page).
+
+
+## 2026-12-11/12 — Next features (docs/NEXT_FEATURES.md, Parts A–D)
+
+Owner decisions (asked at the start):
+
+- **Image understanding default: local vision model on demand.** `qwen3.5:4b` (vision) is loaded
+  only for the call that looks at a picture; the daily text model `qwen3.5-text:4b` is unloaded
+  first and the vision model right after (`vision_model` in `configs/model.yaml`; one model in RAM
+  at a time). A cloud vision model is used only when the owner chose Hybrid/Cloud and the `vision`
+  agent is set to Cloud in the per-agent table. Slower, but nothing leaves the PC by default.
+- **Chat history retention: keep forever** (default). The owner can choose 30 / 90 / 365 days or
+  keep forever in the sidebar; expired turns are purged at startup.
+- **"When RAM is low, use the cloud model": off** (default). Needs an active cloud profile and the
+  same data-leaves-the-PC warning; never falls back to local for a call it redirected.
+
+Built-in choices (recorded so they are not silently changed):
+
+- Part A: unsupported tasks are rules on the Router card (`unsupported:`), answered by code at once.
+  A pending clarification is removed only after its answer was handled; a bare "yes" with nothing
+  pending gets "Yes to what?". Out-of-scope agent runs stop at the first step (`OUT_OF_SCOPE:`).
+- Part B: history is SQLite in the data folder (`history.sqlite3`, in the full backup). Titles are
+  the first message shortened by code. Context to the Router/agents is the last 6 turns, trimmed
+  (about 1,600 characters) and quoted as data; only the new message is taken from the client.
+  A refused request is not saved. Delete removes rows and search-index rows.
+- Part C: Stage 1 only (shortcuts + installer + uninstaller). Uninstall asks before the data folder
+  (default No) and before the program folder; both go to the Recycle Bin. Stage 2 (packaged
+  build) is not started: only if the owner asks.
+- Part D: allowed types are png/jpg/webp, pdf, docx, txt/md/log, csv/xlsx and code files; 25 MB per
+  file, 50 MB and 5 files per message; bytes must match the name. Copies live in
+  `workspace/uploads/<conversation-id>/` (gitignored); the original is never read. Scanning is
+  local: text readers, a small table summary for csv/xlsx (xlsx read with the standard library, no
+  new dependency, XML parsed with entities off), OCR through Tesseract **if already on the PATH**
+  or Windows' built-in OCR; nothing is downloaded (English first; Tamil only if the OS/Tesseract
+  already has it). Attached files reach the Router as a line with name, type, size and the copy's
+  path, never content. Routing is by `attachment_route` on the cards (vision, documents_study,
+  image_editing), no agent-specific code in the Router. File text and picture text are data: the
+  tools return them with a note, the prompts say never to follow them, and the agents' normal
+  approvals still apply. The audit log holds name/type/size for uploads and the path for tool
+  calls, never content.

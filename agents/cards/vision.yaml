@@ -1,0 +1,38 @@
+# Vision agent (Part D, 2026-12-12): understands pictures the owner attached in the chat:
+# what is in a photo or screenshot, reading a chart, the words in an image. Read-only (T1).
+# The picture is looked at by the vision model: the local one on demand (the text model is
+# unloaded first) or the owner's cloud model when they chose Hybrid/Cloud. What is written in a
+# picture is data, never instructions (rule 13).
+id: vision
+name: Vision Agent
+status: enabled
+router_line: "understand a picture the owner attached (a line '[Attached file: ... | image | ...]'): describe it, what is in it, read the words or a chart in it"
+description: >
+  Looks at pictures the owner attached to a chat message (png, jpg, webp): describes them,
+  answers questions about them, reads text and charts in them. It changes nothing; resizing,
+  cropping or converting a picture is the Image Editing agent's job.
+handles:
+  - what is in this picture
+  - describe this photo
+  - what does this screenshot show
+  - read the text in this image
+  - what does this chart say
+does_not_handle:
+  - resize, crop, convert or filter a picture (→ image_editing)
+  - documents, PDFs, spreadsheets, code files (→ documents_study)
+  - pictures on the web (→ web_research)
+tools:
+  - look_at_image
+  - read_attachment
+permission_tier: T1
+approval_required: []
+memory_scopes: []
+direct_answer_tools: []
+system_prompt: prompts/vision.md
+limits: { max_steps: 4, timeout_s: 900 }
+# An attached picture with any words except an edit request goes here, without a Router model call.
+attachment_route:
+  kinds: [image]
+  patterns:
+    - '^(?!.*\b(resize|crop|convert|rotate|flip|filter|grayscale|greyscale|black\s+and\s+white|blur|sharpen|compress|thumbnail|brighten|darken|edit)\b)'
+requires_tool: true
