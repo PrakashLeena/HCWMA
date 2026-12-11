@@ -12,7 +12,10 @@ without asking:
   4. asks before pulling the model qwen3.5:4b (about 3.3 GB)
   5. creates the per-install API token in the Windows Credential Manager (not shown)
   6. runs the HCWMA health check
-  7. asks whether to put an "HCWMA" shortcut on the desktop and whether to start with Windows
+  7. asks whether to put "HCWMA" shortcuts (with the HCWMA icon) on the desktop and in the Start
+     menu, and whether to start with Windows. The shortcut starts the app without a console
+     window; clicking it while HCWMA runs only brings the running window forward.
+     To remove everything again: deployment\installer\uninstall.cmd
 
 Options:  -DryRun  only say what would be done     -SkipModel  do not offer the model pull
           -Yes     answer yes to the two shortcut questions (never to the model download)
@@ -78,6 +81,8 @@ Step "2/7 Python packages (.venv, pinned requirements.txt; PySide6 is about 640 
 if (Test-Path $VenvPython) {
     Ok ".venv already exists"
 } else {
+    Info "This downloads the pinned packages listed in requirements.txt from pypi.org (about 1 GB in total, PySide6 is most of it)."
+    if (-not $DryRun -and -not (Ask "Download and install them now?" $Yes)) { Fail "the packages are needed; run the installer again when you are ready." }
     Run "create .venv" { & $BasePython @BaseArgs -m venv $Venv }
 }
 Run "install requirements.txt into .venv" {
@@ -150,15 +155,10 @@ $desktop = [Environment]::GetFolderPath("Desktop")
 $link = Join-Path $desktop "HCWMA.lnk"
 if (Test-Path $link) {
     Ok "desktop shortcut already there"
-} elseif (Ask "Put an 'HCWMA' shortcut on your desktop?" $Yes) {
-    Run "create the desktop shortcut" {
-        $shell = New-Object -ComObject WScript.Shell
-        $shortcut = $shell.CreateShortcut($link)
-        $shortcut.TargetPath = $StartScript
-        $shortcut.WorkingDirectory = $Repo
-        $shortcut.WindowStyle = 7
-        $shortcut.Description = "Start HCWMA"
-        $shortcut.Save()
+} elseif (Ask "Put an 'HCWMA' shortcut (with the HCWMA icon) on your desktop and in the Start menu?" $Yes) {
+    Run "create the desktop and Start-menu shortcuts" {
+        Push-Location $Repo
+        try { & $VenvPython -m deployment.installer.shortcuts install } finally { Pop-Location }
     }
 }
 if (Ask "Start HCWMA when you sign in to Windows? (you can change this in the tray later)" $Yes) {
@@ -169,4 +169,4 @@ if (Ask "Start HCWMA when you sign in to Windows? (you can change this in the tr
 }
 
 Write-Host ""
-Write-Host "Done. Start HCWMA with the desktop shortcut, or: deployment\scripts\start_hcwma.cmd" -ForegroundColor Green
+Write-Host "Done. Start HCWMA from the desktop or Start-menu shortcut, or: deployment\scripts\start_hcwma.cmd" -ForegroundColor Green

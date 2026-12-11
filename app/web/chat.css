@@ -158,6 +158,13 @@ select {
 .msg.note { align-self: center; font-size: 0.85em; font-style: italic; opacity: 0.8; background: transparent; }
 
 /* 2026-12-11: a refused request can be sent again */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.chip { background: #e8eef5; border-radius: 12px; padding: 2px 4px 2px 10px; font-size: 13px; }
+.chip button { border: 0; background: none; cursor: pointer; font-size: 13px; padding: 0 6px; }
+.attach-notice { font-size: 13px; margin: 0 0 6px; color: #8a5a00; }
+button.attach { padding: 6px 10px; }
+#chat-form.dragging { outline: 2px dashed #3b6ea5; }
+.msg .files { display: block; font-size: 13px; opacity: .8; margin-top: 4px; }
 button.retry { margin-left: 10px; padding: 3px 10px; font-size: 13px; }
 
 /* 2026-12-12 (Part B): conversation sidebar */
