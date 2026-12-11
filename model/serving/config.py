@@ -55,6 +55,9 @@ class ModelConfig(BaseModel):
     context_checkpoints: int = Field(default=4, ge=0, le=32)
     idle_unload_ram_mb: int = Field(default=5300, ge=0)  # private MB; 0 = guard off
     idle_unload_after_s: float = Field(default=300.0, gt=0)
+    # Part D (2026-12-12): the model that looks at pictures, loaded only for that call (the
+    # text model is unloaded first, and the vision model right after). Empty = no local vision.
+    vision_model: str = "qwen3.5:4b"
 
     @field_validator("max_parallel_requests")
     @classmethod

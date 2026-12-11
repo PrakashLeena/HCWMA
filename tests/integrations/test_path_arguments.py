@@ -25,6 +25,7 @@ from integrations.adapters.local_data.tool_builder_tools import (
     tool_builder_specs,
 )
 from integrations.adapters.official_api.gmail_tools import GmailToolDeps, gmail_tool_specs
+from integrations.adapters.pc.attachment_tools import AttachmentToolDeps, attachment_tool_specs
 from integrations.adapters.pc.code_tools import CodeToolDeps, code_tool_specs
 from integrations.adapters.pc.document_tools import DocumentToolDeps, document_tool_specs
 from integrations.adapters.pc.file_tools import FileToolDeps, file_tool_specs
@@ -57,6 +58,8 @@ EXPECTED = {
     ("image_info", "path"),
     ("move_file", "destination"),
     ("move_file", "source"),
+    ("look_at_image", "path"),
+    ("read_attachment", "path"),
     ("read_document", "path"),
     ("read_file", "path"),
     ("read_logs", "path"),
@@ -96,6 +99,7 @@ def _catalog(pc: Layout) -> CapabilityCatalog:
         *whatsapp_tool_specs(WhatsAppToolDeps(None), status="approved"),  # type: ignore[arg-type]
         *planner_tool_specs(PlannerDeps(PlannerStore(pc.tmp / "planner.sqlite3")), "approved"),
         *document_tool_specs(DocumentToolDeps(pc.policy, pc.index), status="approved"),
+        *attachment_tool_specs(AttachmentToolDeps(pc.policy), status="approved"),
         *settings_tool_specs(SettingsDeps(UnsupportedSettings()), status="approved"),
         launch_tool_spec(AppLauncher(None, Allowlist({})), status="approved"),  # type: ignore[arg-type]
     ):
@@ -123,6 +127,8 @@ def _args(pc: Layout, tool: str, field: str, bad: str) -> dict[str, Any]:
         "get_disk_usage": {},
         "image_info": {"path": ok_file},
         "move_file": {"source": ok_file, "destination": str(pc.docs / "notes" / "moved.txt")},
+        "look_at_image": {"path": ok_file},
+        "read_attachment": {"path": ok_file},
         "read_document": {"path": ok_file},
         "read_file": {"path": ok_file},
         "read_logs": {},

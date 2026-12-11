@@ -141,11 +141,13 @@ def test_a_long_message_after_a_question_is_a_new_request(tmp_path: Path) -> Non
     assert _router_messages(s)[1][-1].content == long_text  # routed as typed
 
 
-def test_a_yes_with_no_question_pending_is_routed_normally(tmp_path: Path) -> None:
-    router = _router_script({"action": "clarify", "confidence": 0.9, "question": "About what?"})
-    replies, s = _run(tmp_path, ScriptedModel(router=router), ["yes"])
-    assert replies[0].action == "clarify"
-    assert _router_messages(s)[0][-1].content == "yes"
+def test_a_yes_with_no_question_pending_asks_yes_to_what(tmp_path: Path) -> None:
+    """2026-12-11: a bare "yes" with nothing waiting is never routed (no model call at all)."""
+    model = ScriptedModel()  # any model call would raise
+    replies, s = _run(tmp_path, model, ["yes"])
+    assert replies[0].action == "answer"
+    assert replies[0].reply.startswith("Yes to what?")
+    assert model.calls == []
 
 
 def test_a_question_is_answered_only_once(tmp_path: Path) -> None:
@@ -155,6 +157,7 @@ def test_a_question_is_answered_only_once(tmp_path: Path) -> None:
         {"action": "clarify", "confidence": 0.9, "question": "About what?"},
     )
     replies, s = _run(tmp_path, ScriptedModel(router=router), [ORIGINAL, "yes", "yes"])
-    assert [r.action for r in replies] == ["clarify", "answer", "clarify"]
-    # the third turn's last message is a plain "yes" again: no stale question is replayed
-    assert _router_messages(s)[2][-1].content == "yes"
+    # the third "yes" has nothing waiting any more: no stale question is replayed, nothing routed
+    assert [r.action for r in replies] == ["clarify", "answer", "answer"]
+    assert replies[2].reply.startswith("Yes to what?")
+    assert len(_router_messages(s)) == 2

@@ -28,7 +28,7 @@ from tests.agents.harness import ScriptedModel, Stack, stack
 from tests.pc_layout import Layout, make_layout, write
 
 AGENT = "documents_study"
-TOOLS = {"read_document", "create_document", "search_files"}
+TOOLS = {"read_document", "create_document", "search_files", "read_attachment"}
 NOTES = "Photosynthesis turns light, water and CO2 into sugar and oxygen.\n"
 
 

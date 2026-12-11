@@ -57,10 +57,16 @@ def take_snapshot(paths: list[Path]) -> ResourceSnapshot:
     )
 
 
-def low_resource_warnings(snap: ResourceSnapshot, settings: AppSettings) -> list[str]:
+def ram_is_low(snap: ResourceSnapshot, settings: AppSettings) -> bool:
+    return snap.free_ram_mb < settings.min_free_ram_mb
+
+
+def low_resource_warnings(
+    snap: ResourceSnapshot, settings: AppSettings, *, ignore_ram: bool = False
+) -> list[str]:
     """Plain-language warnings; empty when everything is fine."""
     warnings = []
-    if snap.free_ram_mb < settings.min_free_ram_mb:
+    if not ignore_ram and ram_is_low(snap, settings):
         warnings.append(
             f"Only {snap.free_ram_mb / 1024:.1f} GB of RAM is free (HCWMA needs at least "
             f"{settings.min_free_ram_mb / 1024:.0f} GB). Close some programs."
@@ -79,6 +85,7 @@ def heavy_task_refusal(
     *,
     model_paused: bool = False,
     check_resources: bool = True,
+    ignore_ram: bool = False,
 ) -> str | None:
     """Why a new heavy task must not start now, or None if it may. `check_resources=False`
     (Cloud mode): only the owner's pause counts."""
@@ -89,7 +96,7 @@ def heavy_task_refusal(
         )
     if not check_resources:
         return None
-    warnings = low_resource_warnings(snap, settings)
+    warnings = low_resource_warnings(snap, settings, ignore_ram=ignore_ram)
     if warnings:
         return "Not started: the PC is low on resources. " + " ".join(warnings)
     if settings.heavy_only_when_plugged_in and snap.on_battery:

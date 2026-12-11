@@ -108,3 +108,38 @@ def live_fact_route(registry: AgentRegistry, message: str) -> RoutingDecision | 
     return RoutingDecision(
         action="answer", confidence=FAST_CONFIDENCE, answer=CANNOT_CHECK.format(hint=hint)
     )
+
+
+# ---------- unsupported tasks: answered at once (2026-12-11) ----------
+
+CANNOT_DO = "HCWMA can't do that: {reason}."
+
+# "yes", "ok", "do it": a reply, not a request. Without a question waiting it is not routed.
+_CONFIRMATION = re.compile(
+    r"^\W*(yes|yeah|yep|yup|y|ok|okay|sure|do it|go ahead|go on|please do|proceed|confirm|"
+    r"continue|yes please|ok do it|okay do it)\W*$",
+    re.IGNORECASE,
+)
+NOTHING_PENDING = (
+    "Yes to what? I have no question waiting for an answer. Tell me what you would like me to do."
+)
+
+
+def is_bare_confirmation(message: str) -> bool:
+    return _CONFIRMATION.match(message.strip()) is not None
+
+
+def unsupported_route(registry: AgentRegistry, message: str) -> RoutingDecision | None:
+    """An immediate "HCWMA can't do that: <reason>" for a request no agent can do (rules on
+    the Router card), or None. No clarifying question, no delegation."""
+    text = message.strip()
+    if not text:
+        return None
+    for rule in registry.router.unsupported:
+        if _pattern(rule.pattern).search(text):
+            return RoutingDecision(
+                action="answer",
+                confidence=FAST_CONFIDENCE,
+                answer=CANNOT_DO.format(reason=rule.reason.rstrip(".")),
+            )
+    return None

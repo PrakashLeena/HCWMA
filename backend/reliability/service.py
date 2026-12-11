@@ -34,6 +34,7 @@ from backend.reliability.resources import (
     ResourceSnapshot,
     heavy_task_refusal,
     low_resource_warnings,
+    ram_is_low,
     take_snapshot,
 )
 from backend.reliability.settings import AppSettings, SettingsStore
@@ -166,20 +167,39 @@ class ReliabilityService:
         return self._snapshot()
 
     def refusal(self) -> str | None:
-        from model.serving.cloud.settings import cloud_only_now
+        """Why a new chat request must not start, or None. Checked once at the start of a
+        request; in Hybrid a local agent's call checks again when it runs (`local_refusal`)."""
+        from model.serving.cloud.settings import CloudSettingsStore
 
-        if cloud_only_now():
+        cloud = CloudSettingsStore().load()
+        if cloud.cloud_only or (cloud.mode == "hybrid" and cloud.warning_accepted_at):
             # Cloud mode (2026-11-26): no request loads Qwen, so the RAM / battery limits for
-            # heavy (local model) tasks do not apply. Pause still stops every model call.
+            # heavy (local model) tasks do not apply. Hybrid (2026-12-11): the Router and the
+            # cloud-routed agents never need local RAM; a local agent's call is checked when
+            # it runs. Pause still stops every model call.
             return heavy_task_refusal(
                 self.snapshot(),
                 AppSettings(),
                 model_paused=self.model.paused,
                 check_resources=False,
             )
+        # "When RAM is low, use the cloud model": low RAM does not refuse; those calls go to
+        # the cloud (the dispatcher decides per call). Disk and battery limits still apply.
+        return heavy_task_refusal(
+            self.snapshot(),
+            self.settings.load(),
+            model_paused=self.model.paused,
+            ignore_ram=cloud.low_ram_cloud_ready,
+        )
+
+    def local_refusal(self) -> str | None:
+        """Why a call on the LOCAL model must not start now (Hybrid: a local agent's call)."""
         return heavy_task_refusal(
             self.snapshot(), self.settings.load(), model_paused=self.model.paused
         )
+
+    def low_ram(self) -> bool:
+        return ram_is_low(self.snapshot(), self.settings.load())
 
     def pause_model(self) -> None:
         self.model.pause()

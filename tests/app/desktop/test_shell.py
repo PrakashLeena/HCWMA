@@ -276,3 +276,14 @@ def test_tray_shows_a_notification_for_due_reminders(qt_app: QApplication) -> No
     )
     assert shown == [("HCWMA reminder", text)]
     assert tray.check_reminders() is None  # each one is shown once
+
+
+def test_only_chat_exports_may_be_downloaded(tmp_path: Path) -> None:
+    from app.desktop.shell import export_download_target
+
+    assert export_download_target("hcwma-1a2b3c4d.md", tmp_path) == (
+        str(tmp_path),
+        "hcwma-1a2b3c4d.md",
+    )
+    for bad in ("evil.exe", "hcwma-x.exe", "../hcwma-x.md", "hcwma-.md", "hcwma-a b.md", ""):
+        assert export_download_target(bad, tmp_path) is None

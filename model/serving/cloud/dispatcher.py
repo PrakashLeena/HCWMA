@@ -63,6 +63,9 @@ class LocalUnavailable(RuntimeError):
     """The local model could not be started (Ollama down). Safe to show."""
 
 
+LOW_RAM_NOTE = "Answered by the cloud model: free RAM is low and you chose to use the cloud then."
+
+
 def fallback_note(kind: str) -> str:
     return f"Answered by the local model: {_REASONS.get(kind, 'the cloud call failed')}."
 
@@ -102,6 +105,9 @@ class ModelDispatcher:
         # call really happens (the backend sets it to the Ollama launcher). Raises
         # LocalUnavailable when it cannot.
         self.local_ready: Callable[[], None] | None = None
+        # True while free RAM is below the limit (the backend sets it). With the owner's
+        # "When RAM is low, use the cloud model" option, local calls then run in the cloud.
+        self.low_ram: Callable[[], bool] | None = None
         # Last cloud outcome this run ("ok", "fallback:rate_limit", ...) for the Health page.
         self.last_outcome: str | None = None
         self.last_at: float | None = None
@@ -125,6 +131,12 @@ class ModelDispatcher:
     def target_for(self, agent: str | None) -> str:
         return self.settings.load().target_for(agent)
 
+    def _ram_is_low(self) -> bool:
+        try:
+            return self.low_ram is not None and self.low_ram()
+        except Exception:  # noqa: BLE001 - cannot tell: stay local
+            return False
+
     # -- the call ----------------------------------------------------------------------------
 
     def generate(
@@ -147,13 +159,18 @@ class ModelDispatcher:
             "seed": seed,
         }
         settings = self.settings.load()
-        if settings.target_for(agent) == "local":
+        target = settings.target_for(agent)
+        low_ram_redirect = False
+        if target == "local" and settings.low_ram_cloud_ready and self._ram_is_low():
+            target, low_ram_redirect = "cloud", True
+        if target == "local":
             if settings.mode != "local" and self.local_ready is not None:
                 self.local_ready()
             return self._local_generate(messages, **options)
 
         def fall_back(kind: str, started: float) -> GenerateResult:
-            if not settings.fallback_to_local:
+            # A call sent to the cloud only because RAM is low is never run locally instead.
+            if not settings.fallback_to_local or low_ram_redirect:
                 self._record(settings, agent, task_id, started, outcome=f"failed:{kind}")
                 raise CloudUnavailable(kind, settings.model)
             self.ledger.add(fallback=True)
@@ -192,7 +209,10 @@ class ModelDispatcher:
             cost_usd=cost,
         )
         self._record(settings, agent, task_id, start, outcome="ok", result=result, cost=cost)
-        return result.model_copy(update={"cost_usd": cost})
+        update: dict[str, Any] = {"cost_usd": cost}
+        if low_ram_redirect:
+            update["fallback_note"] = LOW_RAM_NOTE
+        return result.model_copy(update=update)
 
     def _record(
         self,

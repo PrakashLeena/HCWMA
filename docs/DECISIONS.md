@@ -432,3 +432,42 @@ the 5 GB limit, so HCWMA refuses new requests until space is freed on C: (owner 
   its reason ("spent its whole answer budget thinking" / "empty answer"), never passed on.
 - Cloud time-out default 90 s per call (editable on the Model page).
 
+
+## 2026-12-11/12 — Next features (docs/NEXT_FEATURES.md, Parts A–D)
+
+Owner decisions (asked at the start):
+
+- **Image understanding default: local vision model on demand.** `qwen3.5:4b` (vision) is loaded
+  only for the call that looks at a picture; the daily text model `qwen3.5-text:4b` is unloaded
+  first and the vision model right after (`vision_model` in `configs/model.yaml`; one model in RAM
+  at a time). A cloud vision model is used only when the owner chose Hybrid/Cloud and the `vision`
+  agent is set to Cloud in the per-agent table. Slower, but nothing leaves the PC by default.
+- **Chat history retention: keep forever** (default). The owner can choose 30 / 90 / 365 days or
+  keep forever in the sidebar; expired turns are purged at startup.
+- **"When RAM is low, use the cloud model": off** (default). Needs an active cloud profile and the
+  same data-leaves-the-PC warning; never falls back to local for a call it redirected.
+
+Built-in choices (recorded so they are not silently changed):
+
+- Part A: unsupported tasks are rules on the Router card (`unsupported:`), answered by code at once.
+  A pending clarification is removed only after its answer was handled; a bare "yes" with nothing
+  pending gets "Yes to what?". Out-of-scope agent runs stop at the first step (`OUT_OF_SCOPE:`).
+- Part B: history is SQLite in the data folder (`history.sqlite3`, in the full backup). Titles are
+  the first message shortened by code. Context to the Router/agents is the last 6 turns, trimmed
+  (about 1,600 characters) and quoted as data; only the new message is taken from the client.
+  A refused request is not saved. Delete removes rows and search-index rows.
+- Part C: Stage 1 only (shortcuts + installer + uninstaller). Uninstall asks before the data folder
+  (default No) and before the program folder; both go to the Recycle Bin. Stage 2 (packaged
+  build) is not started: only if the owner asks.
+- Part D: allowed types are png/jpg/webp, pdf, docx, txt/md/log, csv/xlsx and code files; 25 MB per
+  file, 50 MB and 5 files per message; bytes must match the name. Copies live in
+  `workspace/uploads/<conversation-id>/` (gitignored); the original is never read. Scanning is
+  local: text readers, a small table summary for csv/xlsx (xlsx read with the standard library, no
+  new dependency, XML parsed with entities off), OCR through Tesseract **if already on the PATH**
+  or Windows' built-in OCR; nothing is downloaded (English first; Tamil only if the OS/Tesseract
+  already has it). Attached files reach the Router as a line with name, type, size and the copy's
+  path, never content. Routing is by `attachment_route` on the cards (vision, documents_study,
+  image_editing), no agent-specific code in the Router. File text and picture text are data: the
+  tools return them with a note, the prompts say never to follow them, and the agents' normal
+  approvals still apply. The audit log holds name/type/size for uploads and the path for tool
+  calls, never content.

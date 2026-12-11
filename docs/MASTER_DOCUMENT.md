@@ -2,9 +2,26 @@
 
 ## Project Master Document — Local Agent Factory Edition
 
-**Version 1.2 | Updated: 20 November 2026 | Supersedes v1.1 (v1.2 = as built for HCWMA v1.0)**
+**Version 1.3 | Updated: 12 December 2026 | Supersedes v1.2 (v1.3 = as built for HCWMA v1.1)**
 
 Architecture • Qwen • Local PC • Agent Factory • API / MCP • Self-Built Tools • Automation • Memory • Voice • Security • Roadmap
+
+---
+
+## Changes from v1.2 (v1.3 — as built for HCWMA v1.1)
+
+Source: `docs/NEXT_FEATURES.md`, owner decisions in `docs/DECISIONS.md`. Where a later section
+still describes a v1.2 behaviour, this table wins.
+
+| # | Area | v1.2 | v1.3 as built |
+|---|---|---|---|
+| E1 | Unsupported tasks | The Router asked a question, then delegated | `unsupported:` rules on the Router card: answered at once ("HCWMA can't do that: …") |
+| E2 | Follow-ups | A refusal lost the pending question; a bare "yes" was routed | Pending clarification kept until its answer is handled, restored after restart; bare "yes" → "Yes to what?" |
+| E3 | Low RAM | Refused, request lost | Retry button keeps the text; optional "When RAM is low, use the cloud model" (off by default) |
+| E4 | Chat history | Chat was in the page only | SQLite `history.sqlite3`: sidebar, search, rename, delete, export, retention; last turns as quoted context |
+| E5 | PC application | Installer + tray | Desktop/Start-menu shortcuts with icon (pythonw), uninstaller that asks before touching data; packaged build not built |
+| E6 | Pictures | Image Editing could not see pictures | New `vision` agent (T1): local vision model on demand (text model unloaded first) or cloud vision in Hybrid/Cloud |
+| E7 | Files in chat | Files had to sit in approved folders | Attach/drop/paste; copies in `workspace/uploads/<conversation>/`; local scanning (text, PDF, Word, table summary, OCR); `attachment_route` on the cards; content is data, audit holds name/type/size |
 
 ---
 

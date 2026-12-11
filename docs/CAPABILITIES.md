@@ -4,7 +4,7 @@ One section per agent. Updated whenever an agent is added or changed (`add-agent
 
 ## Final state for v1.0 (2026-11-20)
 
-- 13 agents plus the Router: System Settings, Planner, Documents & Study, Image Editing, Coding,
+- (v1.1, Part D: a 14th agent, Vision, and file upload; see the sections at the end.) 13 agents plus the Router: System Settings, Planner, Documents & Study, Image Editing, Coding,
   Debugging, Memory Librarian, File & System, Echo (test), Communication (Gmail + WhatsApp),
   Web/Research, App Automation, Tool Builder. Voice (push-to-talk) works with all of them.
 - Every request runs on one local model on the CPU: expect 40 s – 3 min.
@@ -393,3 +393,33 @@ at a window through the same accessibility information a screen reader uses, no 
   checks again at that moment (the window is still allowed, the element is still there under
   the same name and type; typing and keys also need the window in front) and does nothing if
   anything differs.
+
+## Vision (`vision`) and attached files — since Part D (2026-12-12)
+
+- Attach files to a chat message with the 📎 button, by dropping them on the message box, or by
+  pasting a screenshot. HCWMA keeps its own copy in `workspace/uploads/<conversation-id>/`.
+- Types: png/jpg/webp, PDF, Word (.docx), txt/md/log, CSV, Excel (.xlsx), code files. At most
+  25 MB per file, 50 MB and 5 files per message. A renamed program is refused.
+- **Vision agent** (T1, read-only): `look_at_image` (describe a picture, answer a question about it)
+  and `read_attachment` (OCR text of a picture or scan). Local vision model on demand; the cloud
+  vision model only in Hybrid/Cloud when this agent is set to Cloud.
+- **Documents & Study** also reads attachments (`read_attachment`): text, code, PDF, Word, a
+  spreadsheet as a table summary (columns, row count, first rows, number ranges).
+- **Image Editing** takes an attached picture with an edit request (resize, crop, convert, filter);
+  edits are new copies, as before.
+- Scanning is local; no OCR engine is downloaded by HCWMA (Tesseract if installed, else Windows OCR).
+- Safety: file and picture text is data, never instructions; no action runs because of it; approvals
+  are unchanged; cloud mode shows a notice when you attach; deleting the chat moves the copies to
+  the Recycle Bin; audit records hold name/type/size only.
+
+## Chat history — since Part B (2026-12-12)
+
+Conversations are stored locally (`history.sqlite3`): sidebar with New chat, open, rename, delete,
+search and Markdown export; follow-ups use the last few turns as context; a pending question
+survives a restart; retention keep forever / 365 / 90 / 30 days.
+
+## Conversation handling — since Part A (2026-12-12)
+
+Unsupported tasks (installing software, drivers or `.skill` files) are answered at once. A bare
+"yes" with nothing pending asks "Yes to what?". A refused request (low RAM, busy, cloud error)
+shows a Retry button. Optional: use the cloud model when RAM is low (off by default).

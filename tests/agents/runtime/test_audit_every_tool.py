@@ -75,6 +75,8 @@ VALID_ARGS: dict[str, dict[str, Any]] = {
     "planner_add": {"title": "pay the rent", "when": "on Friday"},
     "planner_list": {},
     "planner_close": {"item_id": 1},
+    "look_at_image": {"path": "a.png"},
+    "read_attachment": {"path": "a.txt"},
     "read_document": {"path": "notes.txt"},
     "create_document": {"name": "summary", "content": "x"},
     "get_settings_status": {},
